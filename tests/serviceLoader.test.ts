@@ -549,6 +549,110 @@ describe('serviceLoader.test', () => {
     assert.lengthOf(queries, 1)
   })
 
+  describe.each(['load', '_load'] as const)('%s lookup key types', (method) => {
+    it('keeps numeric and string results separate in either call order', async () => {
+      const records = [{ id: 1 }, { id: '1' }]
+      for (const values of [
+        [1, '1'],
+        ['1', 1]
+      ]) {
+        const queries: BatchParams[] = []
+        const find = async (params: BatchParams) => {
+          queries.push(params)
+          return records.filter((record) => params.query.id!.$in.includes(record.id))
+        }
+        const loader = new ServiceLoader({ app: mockApp({ find, _find: find }), serviceName: 'records' })
+        for (const value of values) {
+          const expected = records.find((record) => record.id === value)
+          assert.strictEqual(await loader[method](value), expected)
+          assert.strictEqual(await loader[method](value), expected)
+        }
+        assert.deepEqual(
+          queries.map((params) => params.query.id!.$in),
+          values.map((value) => [value])
+        )
+      }
+    })
+
+    it('does not let a missing string lookup hide an existing numeric record', async () => {
+      const loader = new ServiceLoader({ app: makeApp(), serviceName: 'posts' })
+      assert.isNull(await loader[method]('1'))
+      assert.equal(((await loader[method](1)) as ResultWithId).id, 1)
+    })
+
+    it('retains numeric and string keys in one batch while deduplicating repeated keys', async () => {
+      const records = [{ id: 1 }, { id: '1' }]
+      const queries: BatchParams[] = []
+      const find = async (params: BatchParams) => {
+        queries.push(params)
+        return records.filter((record) => params.query.id!.$in.includes(record.id))
+      }
+      const loader = new ServiceLoader({ app: mockApp({ find, _find: find }), serviceName: 'records' })
+      assert.deepEqual(await loader[method]([1, '1', 1, '1']), [
+        records[0],
+        records[1],
+        records[0],
+        records[1]
+      ])
+      assert.deepEqual(
+        queries.map((params) => params.query.id!.$in),
+        [[1, '1']]
+      )
+    })
+
+    it('keeps numeric and string relationship groups separate in batches and cached results', async () => {
+      const records = [
+        { id: 1, group: 1 },
+        { id: 2, group: '1' },
+        { id: 3, group: 1 },
+        { id: 4, group: '1' }
+      ]
+      const queries: BatchParams[] = []
+      const find = async (params: BatchParams) => {
+        queries.push(params)
+        return records.filter((record) => params.query.group!.$in.includes(record.group))
+      }
+      const loader = new ServiceLoader({ app: mockApp({ find, _find: find }), serviceName: 'records' })
+        .key('group')
+        .multi()
+      const numeric = [records[0], records[2]]
+      const string = [records[1], records[3]]
+      assert.deepEqual(await loader[method]([1, '1', 1]), [numeric, string, numeric])
+      assert.deepEqual(await loader[method]('1'), string)
+      assert.deepEqual(await loader[method](1), numeric)
+      assert.deepEqual(
+        queries.map((params) => params.query.group!.$in),
+        [[1, '1']]
+      )
+    })
+
+    it('shares cached records between equivalent object IDs and their string form', async () => {
+      class ObjectId {
+        toString() {
+          return '507f1f77bcf86cd799439011'
+        }
+      }
+      const id = new ObjectId()
+      const record = { id: new ObjectId() }
+      for (const values of [
+        [id, String(id)],
+        [String(id), id]
+      ]) {
+        const queries: BatchParams[] = []
+        const find = async (params: BatchParams) => {
+          queries.push(params)
+          return [record]
+        }
+        const loader = new ServiceLoader({ app: mockApp({ find, _find: find }), serviceName: 'records' })
+        for (const value of [...values, new ObjectId()]) {
+          assert.strictEqual(await loader[method](value), record)
+        }
+        assert.lengthOf(queries, 1)
+        assert.strictEqual(queries[0]!.query.id!.$in[0], values[0])
+      }
+    })
+  })
+
   it('retains upstream dot notation support in keyed and multi loading', async () => {
     const records = [
       { id: 1, nested: { code: 'first', group: 'a' } },
@@ -961,8 +1065,11 @@ describe('serviceLoader.test', () => {
       )
       assert.lengthOf(calls, 3)
       calls.forEach((params) => assert.lengthOf(params.query.id!.$in, 1))
-      assert.deepEqual(await derived.load('1'), [records[0]])
+      assert.deepEqual(await derived.load(1), [records[0]])
       assert.lengthOf(calls, 3)
+      assert.isNull(await derived.load('1'))
+      assert.isNull(await derived.load('1'))
+      assert.lengthOf(calls, 4)
     })
 
     it('replaces params references on full clear across shared derived loaders', async () => {

@@ -10,6 +10,7 @@
 - Make `multi()` take no arguments. Use `.key(key).multi()` to select a relationship field.
 - Remove custom `cacheMap`, `cacheParamsFn`, and AppLoader base-class configuration, and the old cache-params types/default function exports.
 - Normalize all params recursively for cache identity, preserving primitive distinctions and reference identity for callbacks and opaque objects.
+- Preserve primitive lookup types throughout caching, deduplication, and result matching: `1` and `'1'` are distinct keys. Mongo ObjectIds still match their string representations.
 - Reject `$limit`, `$skip`, and `$sort` query filters in both load methods. `$limit` is no longer silently removed.
 - Make cache clearing synchronous. AppLoader retains service loaders when clearing their cached results.
 - Remove the instance `stringifyKey` helper and service-path prefixes from internal cache keys.

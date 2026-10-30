@@ -91,27 +91,23 @@ export const stableStringify = (object: unknown): string => {
 }
 
 /**
- * Default function to convert IDs to cache key strings.
+ * Preserve primitive keys and compare object IDs by their string representation.
  */
 export const defaultCacheKeyFn = (id: unknown): unknown => {
-  if (!id) {
-    return id
-  }
-  const idWithToString = id as { toString?: () => string }
-  return idWithToString.toString ? idWithToString.toString() : String(id)
+  return id !== null && typeof id === 'object' ? String(id) : id
 }
 
 /**
  * Remove duplicate keys from an array while preserving order.
  */
 export const uniqueKeys = <T>(keys: T[]): T[] => {
-  const found = new Map<string, T>()
+  const found = new Map<unknown, T>()
 
   for (let index = 0, length = keys.length; index < length; ++index) {
     const key = keys[index]!
-    const keyStr = String(key)
-    if (!found.has(keyStr)) {
-      found.set(keyStr, key)
+    const cacheKey = defaultCacheKeyFn(key)
+    if (!found.has(cacheKey)) {
+      found.set(cacheKey, key)
     }
   }
 
@@ -137,17 +133,17 @@ export const uniqueResults = <T extends ResultWithId, K>(
   defaultValue: T | null = null
 ): (T | null)[] => {
   const serviceResults = 'data' in result ? result.data : result
-  const found = new Map<string, T>()
+  const found = new Map<unknown, T>()
   const results: (T | null)[] = []
 
   for (let index = 0, length = serviceResults.length; index < length; ++index) {
     const item = serviceResults[index]!
-    const id = String(getByDotPath(item, key))
+    const id = defaultCacheKeyFn(getByDotPath(item, key))
     found.set(id, item)
   }
 
   for (let index = 0, length = keys.length; index < length; ++index) {
-    results.push(found.get(String(keys[index])) ?? defaultValue)
+    results.push(found.get(defaultCacheKeyFn(keys[index])) ?? defaultValue)
   }
 
   return results
@@ -164,12 +160,12 @@ export const uniqueResultsMulti = <T extends ResultWithId, K>(
   defaultValue: T[] | null = null
 ): (T[] | null)[] => {
   const serviceResults = 'data' in result ? result.data : result
-  const found = new Map<string, T[]>()
+  const found = new Map<unknown, T[]>()
   const results: (T[] | null)[] = []
 
   for (let index = 0, length = serviceResults.length; index < length; ++index) {
     const item = serviceResults[index]!
-    const id = String(getByDotPath(item, key))
+    const id = defaultCacheKeyFn(getByDotPath(item, key))
     const group = found.get(id)
     if (group) {
       group.push(item)
@@ -179,7 +175,7 @@ export const uniqueResultsMulti = <T extends ResultWithId, K>(
   }
 
   for (let index = 0, length = keys.length; index < length; ++index) {
-    results.push(found.get(String(keys[index])) ?? defaultValue)
+    results.push(found.get(defaultCacheKeyFn(keys[index])) ?? defaultValue)
   }
 
   return results

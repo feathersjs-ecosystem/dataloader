@@ -33,17 +33,18 @@ Create custom loaders within a request. Refer to the DataLoader documentation fo
 
 ## uniqueKeys(keys)
 
-Deduplicates keys while retaining the first occurrence's value and input order. Keys are compared by their string representation, so `1` and `'1'` are treated as the same key.
+Deduplicates keys while retaining the first occurrence's value and input order. Primitive types remain distinct: `1` and `'1'` are different keys. Object IDs are compared by their string representation, so equivalent Mongo ObjectIds and their string forms match.
 
 ```js
 uniqueKeys([2, 1, 2, 3]) // [2, 1, 3]
+uniqueKeys([1, '1', 1]) // [1, '1']
 ```
 
 Use string or number IDs suitable for your service.
 
 ## uniqueResults(keys, result, key = 'id', defaultValue = null)
 
-Maps service records to requested keys, returning one record or the default value per key. Accepts an array or a paginated `{ data: [...] }` result. The matching field supports dot notation.
+Maps service records to requested keys, returning one record or the default value per key. Accepts an array or a paginated `{ data: [...] }` result. The matching field supports dot notation. Key comparisons follow the same rules as `uniqueKeys()`.
 
 ```js
 const records = [
@@ -82,7 +83,7 @@ The default for a missing group is `null`. Supply an array as `defaultValue` if 
 
 ## defaultCacheKeyFn(id)
 
-The default ID cache-key function used by the underlying DataLoader. Falsy values are returned unchanged; other IDs use their `toString()` representation. For example, `defaultCacheKeyFn(1)` is `'1'`, while `defaultCacheKeyFn(0)` is `0`.
+The default ID cache-key function used by the underlying DataLoader and the key-matching utilities. Primitives are returned unchanged; object IDs use their string representation. For example, `defaultCacheKeyFn(1)` is `1`, `defaultCacheKeyFn('1')` is `'1'`, and a Mongo ObjectId produces its hex string.
 
 ## stableStringify(value)
 

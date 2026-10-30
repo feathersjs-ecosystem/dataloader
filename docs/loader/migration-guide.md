@@ -24,6 +24,10 @@ const page = await app.service('users').find({
 
 `load()` runs `find()` hooks and returns `null` for missing records. `_load()` calls `_find()` without hooks.
 
+## Lookup key types
+
+Numeric and string keys are now distinct throughout caching, deduplication, and result matching. Pass `1` for a numeric field and `'1'` for a string field. Mongo ObjectIds continue to match equivalent instances and their string representations.
+
 ## multi()
 
 Move the matching field from `multi()` to `key()`:
