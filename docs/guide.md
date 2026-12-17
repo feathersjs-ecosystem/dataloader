@@ -218,4 +218,4 @@ app.use('users', new Users(options))
 - **Keep the matching field in `$select`.** The loader needs it to match each result to its caller.
 - **Treat cached records as shared.** Copy a record before adding fields for one caller.
 
-[Populate posts with resolvers](./loader/populating-guide.md) or [run the example](./examples/posts.mjs) from a checkout with `pnpm build && node docs/examples/posts.mjs`.
+Next, [populate posts with resolvers](./loader/populating-guide.md).

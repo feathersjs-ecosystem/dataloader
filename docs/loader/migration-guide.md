@@ -4,7 +4,9 @@ outline: deep
 
 # Migrating to v1
 
-V1 caches individual records, preserves the order of requested IDs, and uses the same options across the app, service, and individual lookup. Most apps can keep their existing `load(id, params)` calls.
+V1 makes caching safer by serializing all params by default, so lookups for different tenants or transactions stay separate. In our [benchmark](#performance-and-memory), 100 lookups with shared params took 70% less time and retained 46% less memory than in 0.2.1.
+
+Most apps can keep their existing `load(id, params)` calls.
 
 ```sh
 npm install feathers-dataloader@^1
@@ -91,11 +93,3 @@ Version 0.2 kept a second cache of completed results, including entire arrays. V
 Both versions made one service call per workload. Repeating an identical cached array of 100 IDs took 8.2 µs in 0.2.1 and 17.9 µs in v1 because v1 assembles a fresh array from cached records. Neither version queried the service again.
 
 The first three rows use a mock service. The last uses the Feathers memory adapter. These are local medians on an Apple M3 Pro with Node.js 22.22.0. Heap measurements reflect live loaders after garbage collection. Your results will depend on your params, services, and request patterns.
-
-[Benchmark samples](../../benchmarks/v1.json) · [Comparison script](../../benchmarks/compare.mjs)
-
-To reproduce the comparison, run this from a checkout with dependencies installed and the 0.2.1 commit (`67d4c4e`) in its Git history.
-
-```sh
-node --expose-gc benchmarks/compare.mjs > local-results.json
-```

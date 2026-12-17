@@ -7,7 +7,7 @@
   "singleQuote": true,
   "overrides": [
     {
-      "files": ["README.md", "docs/**/*.md", "docs/examples/**/*.mjs"],
+      "files": ["README.md", "docs/**/*.md"],
       "options": { "printWidth": 60 }
     }
   ]
