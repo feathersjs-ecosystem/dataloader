@@ -14,7 +14,7 @@ export interface Params {
 }
 
 /** Plain data that must match for calls to share a batch and cached results. */
-export type CacheParams = Record<string, unknown>
+export type CacheParams = object
 
 /** Select cache params from the full service params. Returning `{}` ignores all param differences. */
 export type CacheParamsFn = (params: Params) => CacheParams
@@ -46,7 +46,7 @@ export const _ = {
  * Get a value from an object using dot notation path.
  * e.g., getByDotPath(obj, 'foo.bar.baz') returns obj.foo.bar.baz
  */
-const getByDotPath = (obj: Record<string, unknown>, path: string): unknown => {
+const getByDotPath = (obj: object, path: string): unknown => {
   const parts = path.split('.')
   let current: unknown = obj
   for (let i = 0; i < parts.length; i++) {
@@ -111,7 +111,7 @@ export type ServiceResult<T> = T[] | { data: T[] }
  * Map an array or paginated result to the requested keys in input order.
  * The last match wins. Missing keys use `defaultValue`, which defaults to `null`.
  */
-export const uniqueResults = <T extends ResultWithId, K>(
+export const uniqueResults = <T extends object, K>(
   keys: readonly K[],
   result: ServiceResult<T>,
   key: string = 'id',
@@ -139,7 +139,7 @@ export const uniqueResults = <T extends ResultWithId, K>(
  * Group matches by key. Groups follow input order and rows follow service response order.
  * Missing groups use `defaultValue`, which defaults to `null`.
  */
-export const uniqueResultsMulti = <T extends ResultWithId, K>(
+export const uniqueResultsMulti = <T extends object, K>(
   keys: readonly K[],
   result: ServiceResult<T>,
   key: string = 'id',

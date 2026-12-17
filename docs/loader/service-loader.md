@@ -133,7 +133,8 @@ An `after` hook can [clear the entire request cache](../guide.md#clear-caches-wi
 Use `ServiceLoaderOptions` for the constructor and `LoadOptions` for per-call overrides. Both load methods return `Promise<unknown>`. Apply your service's result type at the call site.
 
 ```ts
-import type { AppLoader, Params } from 'feathers-dataloader'
+import type { Params } from '@feathersjs/feathers'
+import type { AppLoader } from 'feathers-dataloader'
 
 type User = { id: number; name: string }
 

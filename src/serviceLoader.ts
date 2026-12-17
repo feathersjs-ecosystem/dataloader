@@ -1,8 +1,11 @@
 import { GeneralError } from '@feathersjs/errors'
 import DataLoader from 'dataloader'
 import { cacheKeyFn, uniqueResults, uniqueResultsMulti, _ } from './utils.js'
-import type { Application } from '@feathersjs/feathers'
+import type { Application, Params as FeathersParams } from '@feathersjs/feathers'
 import type { CacheParams, CacheParamsFn, Params, ResultWithId, ServiceResult } from './utils.js'
+
+// Accept Feathers' declared fields without requiring a string index signature on service interfaces.
+type LoadParams = Params | Partial<FeathersParams>
 
 export type LoadMethod = 'load' | '_load'
 
@@ -334,7 +337,7 @@ export class ServiceLoader {
    * const author = await users.load(7, params)
    * const byEmail = await users.load('ada@example.org', params, { key: 'email' })
    */
-  load(value: unknown, params?: Params, options?: LoadOptions): Promise<unknown> {
+  load(value: unknown, params?: LoadParams, options?: LoadOptions): Promise<unknown> {
     return this.exec('load', value, params, options)
   }
 
@@ -342,7 +345,7 @@ export class ServiceLoader {
    * Like `load()`, but calls `_find()` directly and uses a separate cache.
    * This bypasses service hooks, including any access checks implemented there.
    */
-  _load(value: unknown, params?: Params, options?: LoadOptions): Promise<unknown> {
+  _load(value: unknown, params?: LoadParams, options?: LoadOptions): Promise<unknown> {
     return this.exec('_load', value, params, options)
   }
 
