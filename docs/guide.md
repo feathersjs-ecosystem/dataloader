@@ -29,7 +29,7 @@ app.hooks({
 To share the loader automatically across nested service calls, use this `around` hook instead. Create the `AsyncLocalStorage` instance once per app.
 
 > [!TIP]
-> ** This is the recommended setup on the server. Set it and forget it**
+> **This is the recommended setup on the server. Set it and forget it**
 
 ```js
 import { AsyncLocalStorage } from 'node:async_hooks'
