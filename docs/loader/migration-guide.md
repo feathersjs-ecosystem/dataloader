@@ -70,6 +70,7 @@ Pass consistent params to related lookups. If unrelated metadata splits a batch,
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | Loader methods `get`, `_get`, `find`, `_find`                      | Call the Feathers service directly. Use `load` for lookups that can run through `find` |
 | `exec()`                                                           | Use `load()` or `_load()`                                                              |
+| Top-level query filter on the matching field                       | Pass lookup values to `load()` or `_load()`. Put extra constraints inside `$and`       |
 | `$limit` or `$skip` on a lookup                                    | Use the Feathers service directly for pagination                                       |
 | `$sort` on a lookup                                                | Use [`multi()`](./service-loader.md#multi) to sort records within each group           |
 | `await users.clear()`                                              | `users.clear()` is synchronous and returns the loader                                  |

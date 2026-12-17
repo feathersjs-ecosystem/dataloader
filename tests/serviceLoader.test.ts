@@ -939,6 +939,35 @@ describe('serviceLoader.test', () => {
   })
 
   describe.each(['load', '_load'] as const)('%s query filters', (method) => {
+    it('rejects top-level filters on the effective lookup field before caching or querying', async () => {
+      const find = vi.fn(async () => [])
+      const cacheParamsFn = vi.fn(() => ({}))
+      const loader = new ServiceLoader({
+        app: mockApp({ find, _find: find }),
+        serviceName: 'comments',
+        cacheParamsFn
+      })
+      const byPost = loader.key('postId').multi()
+
+      await expect(loader[method]([1, 2], { query: { id: { $in: [1] } } })).rejects.toThrow('"id"')
+      await expect(byPost[method](1, { query: { postId: { $ne: 1 } } })).rejects.toThrow('"postId"')
+      await expect(loader[method](1, { query: { 'author.id': 0 } }, { key: 'author.id' })).rejects.toThrow(
+        '"author.id"'
+      )
+      expect(cacheParamsFn).not.toHaveBeenCalled()
+      expect(find).not.toHaveBeenCalled()
+    })
+
+    it('preserves conditions on the lookup field inside $and and $or', async () => {
+      const posts = new ServiceLoader({ app, serviceName: 'posts' })
+      const query = {
+        $and: [{ id: { $gt: 1 } }, { $or: [{ id: 1 }, { id: 3 }] }],
+        $select: ['id']
+      }
+
+      expect(await posts[method]([1, 2, 3], { query })).toEqual([null, null, { id: 3 }])
+    })
+
     it('sorts each group while preserving input order and batching equivalent sorts', async () => {
       const comments = new ServiceLoader({ app: makeApp(), serviceName: 'comments' }).key('postId').multi()
       const find = vi.spyOn(comments.options.service, method === 'load' ? 'find' : '_find')

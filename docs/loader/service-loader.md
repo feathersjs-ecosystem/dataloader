@@ -35,7 +35,7 @@ A missing match returns `null`. Arrays preserve input order and duplicates. A fa
 
 ### Queries
 
-The loader calls `find()` with `paginate: false` and an `$in` condition on the matching field. Use `params.query` for additional filters and projections.
+The loader calls `find()` with `paginate: false` and an `$in` condition on the matching field. Pass lookup values as the first argument and use `params.query` for additional filters and projections.
 
 ```js
 const activeUsers = await users.load([7, 3], {
@@ -46,6 +46,8 @@ const activeUsers = await users.load([7, 3], {
   }
 })
 ```
+
+Both load methods reject a top-level filter on the matching field because the loader would overwrite it. Conditions inside `$and` and `$or` are preserved. For example, to exclude user 7 when loading by ID, use `query: { $and: [{ id: { $ne: 7 } }] }`.
 
 Include the matching field in `$select`. Only [`multi()`](#multi) accepts `$sort`. Both load methods reject `$limit` and `$skip` because they would paginate the entire batch.
 

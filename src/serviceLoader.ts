@@ -283,20 +283,28 @@ export class ServiceLoader {
     params?: Params,
     options: LoadOptions = {}
   ): Promise<unknown> {
-    const filters = this.state.multi ? paginationFilters : singleResultFilters
-    if (params?.query && _.has(params.query, filters)) {
-      throw new GeneralError(`Loader load methods cannot contain ${filters.join(', ')} in the query`)
-    }
-
-    const isArray = Array.isArray(value)
-    if (isArray && value.length === 0) return []
-
     const { service, getLoaderKey, loaders, maxBatchSize: defaultBatchSize = Infinity } = this.options
     const {
       key = this.state.key,
       maxBatchSize = defaultBatchSize,
       cacheParamsFn = this.options.cacheParamsFn
     } = options
+    const query = params?.query
+    if (query) {
+      const filters = this.state.multi ? paginationFilters : singleResultFilters
+      if (_.has(query, filters)) {
+        throw new GeneralError(`Loader load methods cannot contain ${filters.join(', ')} in the query`)
+      }
+      if (Object.hasOwn(query, key)) {
+        throw new GeneralError(
+          `Loader query cannot contain a top-level "${key}" filter. ${method}() sets it with $in.`
+        )
+      }
+    }
+
+    const isArray = Array.isArray(value)
+    if (isArray && value.length === 0) return []
+
     if (maxBatchSize !== Infinity && (!Number.isInteger(maxBatchSize) || maxBatchSize < 1)) {
       throw new TypeError('maxBatchSize must be a positive integer or Infinity')
     }
@@ -319,7 +327,8 @@ export class ServiceLoader {
    * A service failure rejects a single load or puts an Error at each affected array position.
    *
    * @param value One key or an array of keys. Avoid null, undefined, and array holes.
-   * @param params Feathers params. Include the matching field in any `query.$select`.
+   * @param params Feathers params. Reserve the top-level matching field for the loader's `$in`
+   *   condition and include it in any `query.$select`.
    * @param options Override `key`, `maxBatchSize`, or `cacheParamsFn` for this call.
    * @example
    * const author = await users.load(7, params)
