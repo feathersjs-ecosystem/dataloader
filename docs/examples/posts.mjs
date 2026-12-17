@@ -71,14 +71,16 @@ console.log(
   batches.length - 1
 )
 
-// The service has changed. Clear the users cache before reading it again.
+// Refresh Ada after the write. Lin stays cached.
 await app
   .service('users')
   .patch(7, { name: 'Ada Lovelace' })
 
-const fresh = await users.clear().load(7)
+const [fresh, cached] = await users.clear(7).load([7, 3])
 
 assert.equal(fresh.name, 'Ada Lovelace')
+assert.strictEqual(cached, authors[1])
 assert.deepEqual(batches, [[7, 3, 99], [7]])
 
-console.log('After clear()', fresh.name)
+console.log('After clear(7)', fresh.name)
+console.log('Refetched IDs', batches[1])

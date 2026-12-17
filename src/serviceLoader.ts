@@ -43,7 +43,7 @@ interface SharedLoaderOptions extends Omit<LoadOptions, 'key'> {
   app: ServiceLoaderOptions['app']
   service: LoaderService
   getLoaderKey: (config: BatchConfig, params: CacheParams) => string
-  loaders: Map<string, DataLoader<unknown, unknown, string>>
+  loaders: Map<string, { key: string; dataLoader: DataLoader<unknown, unknown, string> }>
 }
 
 interface BatchConfig extends LoaderState {
@@ -304,10 +304,10 @@ export class ServiceLoader {
     const config = { key, multi: this.state.multi, method, maxBatchSize }
     const selected = cacheParamsFn?.(params ?? {}) ?? params ?? emptyParams
     const loaderKey = getLoaderKey(config, selected)
-    let dataLoader = loaders.get(loaderKey)
+    let dataLoader = loaders.get(loaderKey)?.dataLoader
     if (!dataLoader) {
       dataLoader = createDataLoader({ ...config, service, params })
-      loaders.set(loaderKey, dataLoader)
+      loaders.set(loaderKey, { key, dataLoader })
     }
 
     return isArray ? dataLoader.loadMany(value) : dataLoader.load(value)
@@ -355,14 +355,29 @@ export class ServiceLoader {
   }
 
   /**
-   * Clear all cached hits and misses for this service, including derived handles.
+   * Clear cached hits and misses for the current field across all params, methods, and groups.
+   * Pass one value or an array. Omit the argument to clear all fields for this service.
    * Returns this handle immediately. Pending calls can still finish.
    * @example
-   * const fresh = await users.clear().load(7, params)
+   * const fresh = await users.clear(7).load(7, params)
+   * users.clear([7, 8])
+   * users.key('email').clear('ada@example.org')
    */
-  clear(): this {
-    this.options.loaders.clear()
-    this.options.getLoaderKey = createLoaderKeyFn()
+  clear(value?: unknown): this {
+    const { loaders } = this.options
+    if (value === undefined) {
+      loaders.clear()
+      this.options.getLoaderKey = createLoaderKeyFn()
+      return this
+    }
+
+    const values = Array.isArray(value) ? value : [value]
+    if (values.length === 0) return this
+
+    for (const { key, dataLoader } of loaders.values()) {
+      if (key !== this.state.key) continue
+      for (const item of values) dataLoader.clear(item)
+    }
     return this
   }
 }

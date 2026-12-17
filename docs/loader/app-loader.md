@@ -56,7 +56,7 @@ Clears cached results for every service and returns the loader.
 loader.clear()
 ```
 
-After a write to one service, use `loader.service('users').clear()` to keep the other services' caches intact.
+To [clear a single service or ID](./service-loader.md#clear), use `loader.service('users').clear()` or `loader.service('users').clear(7)`.
 
 ## TypeScript
 

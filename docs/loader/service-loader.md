@@ -109,11 +109,20 @@ Return a plain object containing the params that must match. The service receive
 
 ## clear
 
-`clear()` clears all cached lookups for this service, including lookups by other fields. It returns the loader so you can immediately read fresh data.
+`clear(value?)` removes cached records and misses for one or more values of the current lookup field. It returns the loader immediately, so you can chain a fresh read.
 
 ```js
-const updated = await users.clear().load(7, params)
+const updated = await users.clear(7).load(7, params)
 ```
+
+| Call                                          | What gets cleared                        |
+| --------------------------------------------- | ---------------------------------------- |
+| `users.clear([7, 3])`                         | Users 7 and 3 by ID                      |
+| `users.key('email').clear('ada@example.org')` | The lookup for that email                |
+| `byPost.clear(101)`                           | The comments group for post 101          |
+| `users.clear()`                               | All user lookups, including other fields |
+
+Clearing a value covers all params, `load()`, `_load()`, and `multi()` for that field. Clearing an ID leaves email lookups cached. Use `users.clear()` when a write affects several lookup fields.
 
 ## TypeScript
 

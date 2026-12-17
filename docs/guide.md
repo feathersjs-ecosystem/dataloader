@@ -80,15 +80,17 @@ Both examples return the authors in post order. Later lookups with the same para
 
 ## Refresh after a write
 
-Clear the affected service after a successful write. The next lookup fetches the updated record.
+After a successful write, clear the ID you changed. The next lookup fetches the updated record and keeps other users cached.
 
 ```js
 await app
   .service('users')
   .patch(7, { name: 'Ada Lovelace' }, params)
 
-const updated = await users.clear().load(7, params)
+const updated = await users.clear(7).load(7, params)
 ```
+
+Use `users.clear([7, 3])` after a bulk update. If you also look up users by email, [clear the affected email](./loader/service-loader.md#clear) or use `users.clear()` to clear every lookup on the users service.
 
 ## Best practices
 

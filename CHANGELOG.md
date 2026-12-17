@@ -10,7 +10,7 @@ See the [migration guide](./docs/loader/migration-guide.md) for breaking changes
 - Support `$sort` within each `multi()` group while keeping the requested keys in order.
 - Use DataLoader's per-key cache for pending lookups, records, and missing results.
 - Include all params in batching and caching by default.
-- Clear cached results synchronously across all lookups for a service.
+- Clear one ID, several IDs, or a whole service synchronously with `clear(7)`, `clear([7, 3])`, or `clear()`.
 - Support TypeScript declarations for both ESM and CommonJS.
 
 ---

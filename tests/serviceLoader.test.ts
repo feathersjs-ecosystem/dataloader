@@ -1325,6 +1325,54 @@ describe('serviceLoader.test', () => {
       assert.lengthOf(calls, 2)
     })
 
+    it('clears selected hits and misses across methods and params while keeping other IDs cached', async () => {
+      const ids = [1, 2, 4]
+      const read = () => Promise.all([loader.load(ids), loader.multi()._load(ids, { tenant: 'a' })])
+      const before = await read()
+      records[0]!.body = 'updated'
+      records.push({ id: 4, label: 'fourth', group: 'b', body: 'new' })
+
+      assert.strictEqual(loader.clear(['1', 4]), loader)
+      const after = await read()
+      assert.deepEqual(after, [
+        [records[0], records[1], records[3]],
+        [[records[0]], [records[1]], [records[3]]]
+      ])
+      assert.deepEqual(
+        calls.map((params) => params.query.id!.$in),
+        [ids, ids, [1, 4], [1, 4]]
+      )
+      assert.strictEqual((after[0] as TestRecord[])[1], (before[0] as TestRecord[])[1])
+    })
+
+    it('only clears the active field, including lookups with a per-call key', async () => {
+      records[0]!.group = '1'
+      const byGroup = loader.key('group').multi()
+      const single = await loader.load(1)
+      const group = await loader.multi().load('1', {}, { key: 'group' })
+      records[0]!.body = 'updated'
+
+      assert.strictEqual(byGroup.clear('1'), byGroup)
+      assert.strictEqual(await loader.load(1), single)
+      const fresh = await byGroup.load('1')
+      assert.notStrictEqual(fresh, group)
+      assert.deepEqual(fresh, [records[0]])
+      assert.lengthOf(calls, 3)
+    })
+
+    it('leaves all entries cached for an empty array and treats zero as an ID', async () => {
+      records[0]!.id = 0
+      const [zero, other] = (await loader.load([0, 2])) as TestRecord[]
+
+      assert.strictEqual(await loader.clear([]).load(0), zero)
+      assert.notStrictEqual(await loader.clear(0).load(0), zero)
+      assert.strictEqual(await loader.load(2), other)
+      assert.deepEqual(
+        calls.map((params) => params.query.id!.$in),
+        [[0, 2], [0]]
+      )
+    })
+
     it('clears every cached variant from base or derived handles after repeated writes', async () => {
       const keyed = loader.key('label')
       const multi = loader.key('group').multi()
