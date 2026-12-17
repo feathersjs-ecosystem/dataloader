@@ -8,41 +8,9 @@ A page of posts needs an author and a list of comments for each post. With Feath
 
 Start with either [request loader setup](../guide.md#create-a-loader-per-request). Both expose the loader on `context.params.loader` inside each resolver. This example uses `@feathersjs/schema` and assumes each post has an `id` and a `userId`.
 
-## Prepare the params
-
-Build the params for the related services once, after authentication. Include the loader so nested calls share the request cache.
-
-```js
-const prepareRelations = async (context) => {
-  const {
-    loader,
-    provider,
-    authentication,
-    user,
-    tenantId
-  } = context.params
-
-  const params = {
-    loader,
-    provider,
-    authentication,
-    user,
-    tenantId
-  }
-
-  context.params.related = {
-    users: params,
-    comments: {
-      ...params,
-      query: { $sort: { createdAt: -1, id: -1 } }
-    }
-  }
-}
-```
-
 ## Resolve authors and comments
 
-An author is a single lookup by user ID. Comments are grouped by `postId` and sorted newest first within each post. The `id` field breaks ties when two comments have the same `createdAt`.
+Each resolver can pass params directly to `load()`. Calls with equivalent params still batch. The author resolver looks up one user by ID. The comments resolver groups comments by `postId` and sorts each group newest first.
 
 ```js
 import {
@@ -52,23 +20,25 @@ import {
 } from '@feathersjs/schema'
 
 const postResolver = resolve({
-  author: virtual((post, context) => {
-    const params = context.params.related.users
+  author: virtual((post, { params }) => {
+    const { loader, user } = params
 
-    return params.loader
+    return loader
       .service('users')
-      .load(post.userId, params)
+      .load(post.userId, { user })
   }),
 
-  comments: virtual(async (post, context) => {
-    const params = context.params.related.comments
+  comments: virtual(async (post, { params }) => {
+    const { loader, user } = params
 
-    const byPost = params.loader
+    return loader
       .service('comments')
       .key('postId')
       .multi()
-
-    return (await byPost.load(post.id, params)) ?? []
+      .load(post.id, {
+        user,
+        query: { $sort: { createdAt: -1, id: -1 } }
+      })
   })
 })
 
@@ -78,25 +48,25 @@ app.service('posts').hooks({
       schemaHooks.resolveExternal(),
       schemaHooks.resolveResult(postResolver)
     ]
-  },
-  before: { all: [prepareRelations] }
+  }
 })
 ```
 
-A missing author resolves to `null`. The comments resolver uses `?? []` so a post without comments gets an empty array.
+The loader returns `null` for a missing author or a post with no comments.
 
 ```json
 {
   "id": 101,
   "userId": 7,
   "author": { "id": 7, "name": "Ada" },
-  "comments": []
+  "comments": null
 }
 ```
 
 ## Best practices
 
 - Add these fields to your existing result resolver if you already have one.
+- If several resolvers repeat the same setup, an optional `before` hook such as `prepareRelations` can build shared params once per request after authentication.
 - Use [Feathers external resolvers](https://feathersjs.com/api/schema/resolvers#resolveexternal) on posts, users, and comments to control which fields reach clients.
 - Keep the relationship one-way. If posts populate comments, avoid populating the full post again inside every comment.
 

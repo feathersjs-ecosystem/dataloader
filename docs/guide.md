@@ -92,11 +92,116 @@ const updated = await users.clear(7).load(7, params)
 
 Use `users.clear([7, 3])` after a bulk update. If you also look up users by email, [clear the affected email](./loader/service-loader.md#clear) or use `users.clear()` to clear every lookup on the users service.
 
+### Clear caches with an after hook
+
+Make `clearServiceCache` the **first after hook** for each write so later hooks read fresh data. Register it once on the app to clear the cache for whichever service handled the write.
+
+```js
+const clearServiceCache = async (context) => {
+  const { loader } = context.params
+
+  loader.service(context.path).clear()
+}
+
+app.hooks({
+  after: {
+    create: [clearServiceCache],
+    update: [clearServiceCache],
+    patch: [clearServiceCache],
+    remove: [clearServiceCache]
+  }
+})
+```
+
+Patching a user clears all user lookups in the current request, including lookups by email. Other services stay cached. Pass the same loader to the write and the next read, or use [Node.js async hooks](#nodejs-async-hooks).
+
+Feathers runs service `after` hooks before app `after` hooks. If a service hook reads from the loader, register the clearing hook on that service before the read.
+
+### Clear only the affected IDs
+
+If you look up records only by ID, use `clearServiceCacheById` in place of `clearServiceCache` to keep other records cached. Read the IDs from `context.result` so the hook handles both a single record and an array of records from a bulk write.
+
+```js
+const clearServiceCacheById = async (context) => {
+  const { path, result, service } = context
+  const { loader } = context.params
+  const idField = service.options?.id ?? 'id'
+  const records = Array.isArray(result) ? result : [result]
+  const ids = records.map((record) => record[idField])
+
+  loader.service(path).key(idField).clear(ids)
+}
+
+app.service('users').hooks({
+  after: {
+    create: [clearServiceCacheById],
+    update: [clearServiceCacheById],
+    patch: [clearServiceCacheById],
+    remove: [clearServiceCacheById]
+  }
+})
+```
+
+For example, if a bulk patch returns users 7 and 3, the hook clears those two IDs and keeps user 9 cached. Include the ID field in each write result.
+
+### Clear IDs inside a service
+
+Override the adapter's underscored methods to clear IDs before any `after` hook runs. Keep your [request loader setup](#create-a-loader-per-request) and skip the cache-clearing hooks for this service.
+
+Public methods like `patch()` call the underscored methods internally. Direct calls like `_patch(7, data, { loader })` bypass Feathers hooks, so pass the request loader explicitly.
+
+```js
+import { MemoryService } from '@feathersjs/memory'
+
+class UsersService extends MemoryService {
+  clearCache(result, params) {
+    const records = Array.isArray(result)
+      ? result
+      : [result]
+    const ids = records.map((record) => record[this.id])
+
+    params?.loader?.service('users').key(this.id).clear(ids)
+
+    return result
+  }
+
+  async _create(data, params) {
+    const result = await super._create(data, params)
+    if (Array.isArray(result)) return result
+
+    return this.clearCache(result, params)
+  }
+
+  async _update(id, data, params) {
+    const result = await super._update(id, data, params)
+    return this.clearCache(result, params)
+  }
+
+  async _patch(id, data, params) {
+    const result = await super._patch(id, data, params)
+    return this.clearCache(result, params)
+  }
+
+  async _remove(id, params) {
+    const result = await super._remove(id, params)
+    if (Array.isArray(result)) return result
+
+    return this.clearCache(result, params)
+  }
+}
+
+app.use('users', new UsersService({ multi: true }))
+```
+
+`MemoryService` calls `_create()` and `_remove()` once per record during bulk writes. By the time those methods return an array, each ID has already been cleared. A bulk `_patch()` returns all changed records at once, so `clearCache` clears their IDs together.
+
+If you also cache users by email, use `params.loader.service('users').clear()` in `clearCache` to clear all user lookups.
+
 ## Best practices
 
 - **Share one loader per request.** Pass `params.loader` to nested calls or let `AsyncLocalStorage` carry it for you.
 - **Start related lookups together.** Use `Promise.all` or pass an array of IDs. Awaiting each lookup in a loop prevents batching.
-- **Build params once per relationship.** Include authentication, tenant, and transaction details as needed. Leave the parent service's query behind.
+- **Pass the params each service needs.** Include authentication, tenant, and transaction details as needed. Leave the parent service's query behind. Better yet, build params once per relationship for better performance by avoiding duplicate serialization.
 - **Keep the matching field in `$select`.** The loader needs it to match each result to its caller.
 - **Treat cached records as shared.** Copy a record before adding fields for one caller.
 
