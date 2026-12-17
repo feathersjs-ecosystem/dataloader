@@ -81,6 +81,30 @@ const authors = await users.load([7, 3, 7], params)
 
 Both examples return the authors in post order. Later lookups with the same params reuse the cached results.
 
+## Keep `params` immutable
+
+> There are only two hard things in programming: naming things, cache invalidation, and off by one errors.
+
+Feathers DataLoader goes to great lengths to prevent cache footguns. By default, it includes all params in the cache key and takes a snapshot of plain objects and arrays when it queues a batch.
+
+Suppose one resolver needs the author's name and another needs the full profile. If the first adds `$select` to a shared query, the second inherits that restriction too.
+
+**Reuse `params` freely. Copy the parts you change.** Here, the name lookup gets its own `query`, leaving the original `params` intact.
+
+```js
+const summaryParams = {
+  ...params,
+  query: { ...params.query, $select: ['id', 'name'] }
+}
+
+const [summary, profile] = await Promise.all([
+  users.load(7, summaryParams),
+  users.load(7, params)
+])
+```
+
+The loader caches the two results separately, so each resolver gets the fields it needs regardless of which runs first.
+
 ## Refresh after a write
 
 Choose one of the following approaches. Pass the same loader to the write and the next read, or use [Node.js async hooks](#nodejs-async-hooks).
