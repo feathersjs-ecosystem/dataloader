@@ -6,11 +6,9 @@ outline: deep
 
 A page of posts needs an author and a list of comments for each post. With Feathers resolvers, each post can request its own data while the loader batches the work into one users query and one comments query.
 
-Start with either [request loader setup](../guide.md#create-a-loader-per-request). Both expose the loader on `context.params.loader` inside each resolver. This example uses `@feathersjs/schema` and assumes each post has an `id` and a `userId`.
-
 ## Resolve authors and comments
 
-Each resolver can pass params directly to `load()`. Calls with equivalent params still batch. The author resolver looks up one user by ID. The comments resolver groups comments by `postId` and sorts each group newest first.
+This example uses `@feathersjs/schema` and assumes each post has an `id` and a `userId`. The author resolver looks up one user by ID. The comments resolver groups comments by `postId` and sorts each group newest first. The example also assumes you are using [Node.js `AsyncLocalStorage`](../guide.md#nodejs-async-hooks) so the posts, users, and comments services share one loader per request without passing `loader` to every `load()` call.
 
 ```js
 import {
