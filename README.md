@@ -61,6 +61,9 @@ Repeated IDs are fetched once. Results always follow the order you asked for.
 ![Three loads for posts 2, 1, and 2 become one find for IDs 2 and 1. The callers receive posts 2, 1, and 2.](./docs/assets/batching.svg)
 
 ```js
+// One record
+const post = await loader.service('posts').load(1)
+
 // One record per ID, in input order
 const posts = await loader.service('posts').load([2, 1, 2])
 // [post2, post1, post2]
