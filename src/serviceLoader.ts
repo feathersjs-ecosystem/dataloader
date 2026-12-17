@@ -17,7 +17,7 @@ export interface LoadOptions {
   maxBatchSize?: number
   /**
    * Select the params used for batching and caching. Defaults to all params.
-   * Calls with equivalent selections share the first call's full params.
+   * Each batch uses the full params of its first uncached lookup.
    * Keep every field that affects access, results, or transaction scope.
    */
   cacheParamsFn?: CacheParamsFn
@@ -46,7 +46,7 @@ interface SharedLoaderOptions extends Omit<LoadOptions, 'key'> {
   app: ServiceLoaderOptions['app']
   service: LoaderService
   getLoaderKey: (config: BatchConfig, params: CacheParams) => string
-  loaders: Map<string, { key: string; dataLoader: DataLoader<unknown, unknown, string> }>
+  loaders: Map<string, ReturnType<typeof createBatchLoader>>
 }
 
 interface BatchConfig extends LoaderState {
@@ -57,11 +57,6 @@ interface BatchConfig extends LoaderState {
 interface MemoizedKey extends BatchConfig {
   loaderKey: string
   unchanged: () => boolean
-}
-
-interface CreateDataLoaderOptions extends BatchConfig {
-  service: LoaderService
-  params?: Params
 }
 
 const paginationFilters = ['$skip', '$limit']
@@ -101,8 +96,34 @@ const cloneParams = <T>(value: T, seen = new WeakMap<object, object>()): T => {
   return copy as T
 }
 
-const createDataLoader = (options: CreateDataLoaderOptions) => {
-  const { service, key, maxBatchSize, multi, method, params } = options
+// DataLoader checks the cache synchronously before adding each missing key to a batch.
+// Snapshot only the first miss, even when loadMany spans several batches.
+class BatchCache extends Map<string, Promise<unknown>> {
+  params?: Params
+  private queued = 0
+  private readonly snapshots: (Params | undefined)[] = []
+
+  constructor(private readonly maxBatchSize: number) {
+    super()
+  }
+
+  override get(key: string) {
+    const cached = super.get(key)
+    if (!cached) {
+      if (this.queued % this.maxBatchSize === 0) this.snapshots.push(cloneParams(this.params))
+      this.queued++
+    }
+    return cached
+  }
+
+  takeParams(size: number) {
+    this.queued -= size
+    return this.snapshots.shift()
+  }
+}
+
+const createBatchLoader = (service: LoaderService, config: BatchConfig) => {
+  const { key, maxBatchSize, multi, method } = config
   const serviceMethod = method === '_load' ? '_find' : 'find'
   const methodFn = service[serviceMethod]
   if (!methodFn) {
@@ -110,19 +131,31 @@ const createDataLoader = (options: CreateDataLoaderOptions) => {
       `Cannot create a loader for a service that does not have a ${serviceMethod} method.`
     )
   }
-  // Clone the params in case the caller mutates them after creating the loader
-  const paramsSnapshot = cloneParams(params)
   const getResults = multi ? uniqueResultsMulti : uniqueResults
-  return new DataLoader<unknown, unknown, string>(
+  const cacheMap = new BatchCache(maxBatchSize)
+  const dataLoader = new DataLoader<unknown, unknown, string>(
     async (values: readonly unknown[]) => {
-      // Clone again in case the methodFn mutates the params
-      const batchParams = cloneParams(paramsSnapshot)
+      // Consume the snapshot before calling the service, which can itself enqueue more loads.
+      const batchParams = cacheMap.takeParams(values.length)
       const query = { ...batchParams?.query, [key]: { $in: [...values] } }
       const result = await methodFn.call(service, { ...batchParams, paginate: false, query })
       return getResults(values, result, key)
     },
-    { maxBatchSize, cacheKeyFn }
+    { maxBatchSize, cacheKeyFn, cacheMap }
   )
+
+  return {
+    key,
+    dataLoader,
+    load(value: unknown, params?: Params) {
+      cacheMap.params = params
+      try {
+        return Array.isArray(value) ? dataLoader.loadMany(value) : dataLoader.load(value)
+      } finally {
+        cacheMap.params = undefined
+      }
+    }
+  }
 }
 
 // Check the fields that produced a key without sorting or encoding them again.
@@ -315,13 +348,13 @@ export class ServiceLoader {
     const config = { key, multi: this.state.multi, method, maxBatchSize }
     const selected = cacheParamsFn?.(params ?? {}) ?? params ?? emptyParams
     const loaderKey = getLoaderKey(config, selected)
-    let dataLoader = loaders.get(loaderKey)?.dataLoader
-    if (!dataLoader) {
-      dataLoader = createDataLoader({ ...config, service, params })
-      loaders.set(loaderKey, { key, dataLoader })
+    let loader = loaders.get(loaderKey)
+    if (!loader) {
+      loader = createBatchLoader(service, config)
+      loaders.set(loaderKey, loader)
     }
 
-    return isArray ? dataLoader.loadMany(value) : dataLoader.load(value)
+    return loader.load(value, params)
   }
 
   /**

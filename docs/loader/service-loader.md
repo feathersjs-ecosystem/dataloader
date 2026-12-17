@@ -107,7 +107,9 @@ const options = {
 const author = await users.load(7, params, options)
 ```
 
-Return a plain object containing the params that must match. The service receives the first caller's full params for the batch. Keep any fields that affect access, filtering, or transaction scope.
+Return a plain object containing the params that must match. Keep any fields that affect access, filtering, or transaction scope.
+
+Each batch uses the full params from its first uncached lookup. In this example, lookups can share cached records across trace IDs, but each new batch sends its own `traceId` to the service.
 
 ## clear
 

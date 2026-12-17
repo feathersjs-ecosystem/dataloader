@@ -136,6 +136,66 @@ describe('serviceLoader.test', () => {
       assert.lengthOf(calls, 4)
     })
 
+    it('takes fresh params from the first miss of each batch, including after clearing an ID', async () => {
+      const calls: BatchParams[] = []
+      const find = async (params: BatchParams) => {
+        calls.push(params)
+        return params.query.id!.$in.map((id) => ({ id }))
+      }
+      const loader = new ServiceLoader({
+        app: mockApp({ find, _find: find }),
+        serviceName: 'records',
+        cacheParamsFn: ({ tenant }) => ({ tenant })
+      })
+      const first = await loader[method](1, { tenant: 'a', trace: 'first' })
+      const params = { tenant: 'a', trace: 'second', metadata: { label: 'original' } }
+      const hit = loader[method](1, { tenant: 'a', trace: 'cached' })
+      const pending = loader[method]([1, 2], params)
+      const joined = loader[method](3, { tenant: 'a', trace: 'joined' })
+      params.metadata.label = 'changed'
+
+      assert.strictEqual(await hit, first)
+      const results = (await pending) as unknown[]
+      assert.strictEqual(results[0], first)
+      await joined
+      await loader.clear(1)[method](1, { tenant: 'a', trace: 'refreshed' })
+      assert.deepEqual(
+        calls.map(({ trace, query }) => [trace, query.id!.$in]),
+        [
+          ['first', [1]],
+          ['second', [2, 3]],
+          ['refreshed', [1]]
+        ]
+      )
+      assert.deepEqual(calls[1]!.metadata, { label: 'original' })
+      assert.equal(loader.options.loaders.size, 1)
+    })
+
+    it('uses independent params for batches split by maxBatchSize', async () => {
+      const calls: unknown[] = []
+      const find = async (params: BatchParams) => {
+        const metadata = params.metadata as { label: string }
+        const ids = params.query.group!.$in
+        calls.push([metadata.label, ids])
+        metadata.label = 'changed by service'
+        return ids.map((group) => ({ group }))
+      }
+      const loader = new ServiceLoader({ app: mockApp({ find, _find: find }), serviceName: 'records' })
+      const groups = loader.key('group').multi()
+      const options = { cacheParamsFn: () => ({}), maxBatchSize: 2 }
+
+      await Promise.all([
+        groups[method](1, { metadata: { label: 'A' } }, options),
+        groups[method]([1, 2, 3, 4, 5], { metadata: { label: 'B' } }, options),
+        groups[method](6, { metadata: { label: 'C' } }, options)
+      ])
+      assert.deepEqual(calls, [
+        ['A', [1, 2]],
+        ['B', [3, 4]],
+        ['B', [5, 6]]
+      ])
+    })
+
     it('uses the default key function even when JavaScript passes a legacy override', async () => {
       const unsupported = () => {
         throw new Error('Legacy cacheKeyFn must not run')
@@ -1072,27 +1132,31 @@ describe('serviceLoader.test', () => {
 
     it.each(['load', '_load'] as const)('allows retrying a failed %s request', async (method) => {
       const failure = new Error('Temporary failure')
-      let calls = 0
-      const find = async () => {
-        calls++
-        if (calls === 1) {
+      const traces: unknown[] = []
+      const find = async (params: Params) => {
+        traces.push(params.trace)
+        if (traces.length === 1) {
           throw failure
         }
         return [{ id: 1 }]
       }
-      const loader = new ServiceLoader({ app: mockApp({ find, _find: find }), serviceName: 'posts' })
+      const loader = new ServiceLoader({
+        app: mockApp({ find, _find: find }),
+        serviceName: 'posts',
+        cacheParamsFn: () => ({})
+      })
 
-      const results = await Promise.allSettled([loader[method](1), loader[method](1)])
+      const results = await Promise.allSettled([loader[method](1, { trace: 'original' }), loader[method](1)])
       assert.deepEqual(results, [
         { status: 'rejected', reason: failure },
         { status: 'rejected', reason: failure }
       ])
-      assert.equal(calls, 1)
+      assert.deepEqual(traces, ['original'])
 
-      const fresh = await loader[method](1)
+      const fresh = await loader[method](1, { trace: 'retry' })
       assert.deepEqual(fresh, { id: 1 })
       assert.strictEqual(await loader[method](1), fresh)
-      assert.equal(calls, 2)
+      assert.deepEqual(traces, ['original', 'retry'])
     })
 
     it.each(['load', '_load'] as const)(
