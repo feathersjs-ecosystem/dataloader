@@ -7,11 +7,11 @@ export { AppLoader } from './appLoader.js'
 export { ServiceLoader } from './serviceLoader.js'
 export { DataLoader }
 export { uniqueKeys, uniqueResults, uniqueResultsMulti }
-export * from './utils.js'
+export { cacheKeyFn, stableStringify } from './utils.js'
 
 export type { AppLoaderOptions, ServiceConfig } from './appLoader.js'
-export type { ServiceLoaderOptions, LoadMethod } from './serviceLoader.js'
-export type { Params, ResultWithId, ServiceResult } from './utils.js'
+export type { ServiceLoaderOptions, LoadMethod, LoadOptions } from './serviceLoader.js'
+export type { Params, CacheParams, CacheParamsFn, ResultWithId, ServiceResult } from './utils.js'
 
 export default {
   AppLoader,

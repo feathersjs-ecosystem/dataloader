@@ -2,39 +2,36 @@
 outline: deep
 ---
 
-# Loaders
+# Loader API
 
-`feathers-dataloader` batches compatible relationship lookups into service queries and maps results back to the requested keys. These docs describe the upcoming V1 API.
-
-## AppLoader
-
-An [AppLoader](./app-loader.md) lazily creates one service loader per service name. Create one per request or unit of work and reuse it in nested calls.
+Create an [AppLoader](./app-loader.md) for the request. Each call to `loader.service(name)` gives you the [ServiceLoader](./service-loader.md) for that service.
 
 ```js
 import { AppLoader } from 'feathers-dataloader'
 
-const loader = new AppLoader({ app, maxBatchSize: 100 })
+const loader = new AppLoader({ app })
 const users = loader.service('users')
 
-const results = await Promise.all([users.load(1), users.load(2)])
+const comments = loader
+  .service('comments')
+  .key('postId')
+  .multi()
 ```
 
-## ServiceLoader
+## Choose a lookup
 
-A [ServiceLoader](./service-loader.md) provides `load()` and `_load()`, with `key()` and `multi()` to configure the relationship.
+| To load                    | Use                                      | Result                |
+| -------------------------- | ---------------------------------------- | --------------------- |
+| A user by ID               | `users.load(7, params)`                  | One user              |
+| A user by email            | `users.key('email').load(email, params)` | One user              |
+| A list of users            | `users.load([7, 3], params)`             | One result per ID     |
+| All comments for a post    | `comments.load(101, params)`             | An array of comments  |
+| Comments for several posts | `comments.load([101, 102], params)`      | One group per post ID |
 
-| Lookup                      | Example                                         | Result when matched                  |
-| --------------------------- | ----------------------------------------------- | ------------------------------------ |
-| One record by ID            | `users.load(1)`                                 | A record                             |
-| One record per ID           | `users.load([2, 1])`                            | Records ordered by sorted keys       |
-| One record by another field | `users.key('email').load('reader@example.com')` | A record                             |
-| Many records for one key    | `comments.key('postId').multi().load(1)`        | An array of records                  |
-| Many records per key        | `comments.key('postId').multi().load([2, 1])`   | Record groups ordered by sorted keys |
+A missing record or group returns `null`. An array of keys preserves the order of the keys. `multi()` groups all records that match each key.
 
-Missing matches return `null`. Array loads can also contain `Error` entries. `multi()` takes no key argument; it can be chained before or after `key()`.
+## Configure a lookup
 
-## DataLoader and utilities
+Set `key`, `maxBatchSize`, and `cacheParamsFn` on the [app or service](./app-loader.md#options). Override them for one call using the [third argument](./service-loader.md#load).
 
-The package also re-exports `DataLoader` and provides helpers for deduplicating keys and mapping results. See [loader utilities](./loader-utils.md) to build a custom batch function.
-
-Continue with the [usage guide](../guide.md), [populating guide](./populating-guide.md), or [V1 migration guide](./migration-guide.md).
+[Getting started](../guide.md) · [Populating relationships](./populating-guide.md) · [Utilities](./loader-utils.md)

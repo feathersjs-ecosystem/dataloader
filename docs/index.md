@@ -1,28 +1,21 @@
-# feathers-dataloader documentation
+# feathers-dataloader
 
-These pages describe the upcoming V1 API. For changes from 0.2.x, start with the [migration guide](./loader/migration-guide.md).
+Feathers DataLoader is built for Feathers resolvers. Each resolver asks for the records it needs, and the loader batches those lookups and caches results for the request.
 
-`AppLoader` creates and reuses a `ServiceLoader` for each service in a request. Each service loader batches compatible `load()` calls and caches their results in memory. Use `key()` to choose a matching field and `multi()` to return every matching record per key.
-
-```js
-import { AppLoader } from 'feathers-dataloader'
-
-const loader = new AppLoader({ app })
-const users = await loader.service('users').load([1, 2, 3])
-const comments = await loader.service('comments').key('postId').multi().load([1, 2, 3])
+```sh
+npm install feathers-dataloader
 ```
 
 ## Guides
 
-- [Usage guide](./guide.md): sharing loaders, batching calls, and clearing after writes.
-- [Populating data](./loader/populating-guide.md): related records in Feathers resolvers.
-- [Migration to V1](./loader/migration-guide.md): removed methods and options, updated chaining, and behavioral changes.
+- [Getting started](./guide.md) — Set up a request loader and batch your first query.
+- [Node.js async hooks](./guide.md#nodejs-async-hooks) — Share the request loader automatically across nested services.
+- [Populating relationships](./loader/populating-guide.md) — Load authors and comments in Feathers resolvers.
+- [Migrating to v1](./loader/migration-guide.md) — Update an existing app and compare performance and memory use.
 
 ## API
 
-- [Loader overview](./loader/index.md)
-- [AppLoader](./loader/app-loader.md)
-- [ServiceLoader](./loader/service-loader.md)
-- [Utilities](./loader/loader-utils.md)
-
-The package includes TypeScript declarations and supports both ESM imports and CommonJS `require`. See the [README](../README.md) for installation and development commands, and the [changelog](../CHANGELOG.md) for release history.
+- [API overview](./loader/index.md) — Choose the right lookup for your relationship.
+- [AppLoader](./loader/app-loader.md) — Configure defaults and access services.
+- [ServiceLoader](./loader/service-loader.md) — Load records, match by field, and group results.
+- [Utilities](./loader/loader-utils.md) — Write a custom DataLoader batch function.

@@ -1,30 +1,17 @@
 # Change Log
 
-## Unreleased — V1
+## v1
 
-### Breaking changes
+See the [migration guide](./docs/loader/migration-guide.md) for breaking changes, before-and-after examples, and [performance and memory measurements](./docs/loader/migration-guide.md#performance-and-memory).
 
-- Make `exec()` private. Use `load()` or `_load()` with `.key()` and `.multi()` for lookups.
-- Limit AppLoader and ServiceLoader configuration to `key` and `maxBatchSize`; remove other DataLoader options.
-- Remove service-loader `get`, `_get`, `find`, and `_find` methods. Use `load`/`_load` for relationship lookups or call the Feathers service directly.
-- Make `multi()` take no arguments. Use `.key(key).multi()` to select a relationship field.
-- Remove custom `cacheMap`, `cacheParamsFn`, and AppLoader base-class configuration, and the old cache-params types/default function exports.
-- Normalize all params recursively for cache identity, preserving primitive distinctions and reference identity for callbacks and opaque objects.
-- Preserve primitive lookup types throughout caching, deduplication, and result matching: `1` and `'1'` are distinct keys. Mongo ObjectIds still match their string representations.
-- Reject `$limit`, `$skip`, and `$sort` query filters in both load methods. `$limit` is no longer silently removed.
-- Make cache clearing synchronous. AppLoader retains service loaders when clearing their cached results.
-- Remove the instance `stringifyKey` helper and service-path prefixes from internal cache keys.
-
-### Fixes and improvements
-
-- Add a default `key` setting globally, per service, or on direct ServiceLoader construction, falling back to the service's ID field.
-- Resolve matching TypeScript declarations for ESM and CommonJS consumers.
-- Declare Feathers v5 as a peer dependency so consumers can resolve the public types.
-- Keep derived `key()` and `multi()` handles independent while sharing service cache state.
-- Remove the separate service result cache and use DataLoader's per-value caching for pending requests, records, and missing results.
-- Allow retrying failed loads while reusing successful results.
-- Snapshot arrays, plain objects, and dates in params so caller or hook mutations cannot change later batches. Keep callbacks and opaque instances by reference.
-- Preserve nested callbacks, transactions, dates, circular references, and special primitive values when calculating cache identity without mutating service params.
+- Preserve input order and duplicates in array lookups.
+- Configure `key`, `maxBatchSize`, and `cacheParamsFn` at the app, service, or call level.
+- Combine `key(field)` and `multi()` for one-to-many relationships.
+- Support `$sort` within each `multi()` group while keeping the requested keys in order.
+- Use DataLoader's per-key cache for pending lookups, records, and missing results.
+- Include all params in batching and caching by default.
+- Clear cached results synchronously across all lookups for a service.
+- Support TypeScript declarations for both ESM and CommonJS.
 
 ---
 

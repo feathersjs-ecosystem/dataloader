@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>feathers-dataloader | 0.2.1 and v1</title>
+<style>
+:root{color-scheme:light;--ink:#132e3d;--teal:#006958;--border:#d9e3e6}
+*{box-sizing:border-box}
+body{font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);margin:0;background:#f5f7f8}
+main{max-width:1080px;margin:auto;padding:46px 32px 68px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--teal);font-weight:700}
+a{color:var(--teal);text-underline-offset:4px}
+nav{display:flex;gap:20px;font-size:14px}
+h1{font-size:clamp(34px,5vw,52px);letter-spacing:-.045em;line-height:1.12;margin:30px 0 12px}
+h2{font-size:22px;letter-spacing:-.025em}
+p{max-width:84ch;margin:10px 0}
+.intro{color:#405a69;font-size:18px}
+.cards{margin:28px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+article{padding:17px 20px;border:1px solid var(--border);border-radius:12px;background:#fff;color:#365260;font-size:14px}
+article b{display:block;line-height:1.35;font-size:28px;color:var(--ink);letter-spacing:-.025em}
+article:first-child b{color:var(--teal)}
+article:last-child b{color:#98501d}
+input{position:absolute;width:1px;height:1px;opacity:0}
+label{display:inline-block;padding:9px 15px 10px;border-radius:7px;color:#3f5664;font-size:15px;font-weight:600;cursor:pointer}
+label:hover{background:#e5ecef}
+input:focus-visible+label{outline:3px solid #46a0d9}
+input:checked+label{background:var(--ink);color:white}
+.panel{display:none;background:#fff;border:1px solid var(--border);border-radius:12px;margin:12px 0;overflow:hidden}
+#one:checked~#adapter,#two:checked~#loader,#three:checked~#params,#four:checked~#heap{display:block}
+.cols{display:grid;grid-template-columns:minmax(220px,2.4fr) repeat(2,1fr) .77fr .86fr;gap:20px;align-items:center;padding:17px 22px;text-align:right;font-size:15px;font-variant-numeric:tabular-nums}
+.cols>:first-child{text-align:left}
+.legend{color:#4f6572;font-size:13px;padding:13px 22px;font-weight:650;background:#edf2f5}
+details{border-top:1px solid var(--border)}
+summary{cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:hover,details[open] summary{background:#f5faf9}
+strong{font-weight:550;display:flex;gap:10px;align-items:baseline}
+strong:before{content:'+';color:var(--teal);font-weight:700}
+[open] strong:before{content:'−'}
+.value{position:relative;padding-bottom:6px;font-weight:650}
+.value i{display:block;height:4px;position:absolute;right:0;bottom:0;border-radius:3px;background:#7791a3}
+.v1 i{background:#007563}
+.badge{justify-self:end;padding:3px 7px;border-radius:6px;font-size:14px;font-weight:600}
+.more{color:#8e4010;background:#fff1e2}
+.less{color:#005943;background:#dff3ec}
+.near{background:#eef1f5;color:#364951}
+.calls{color:#405665}
+.extra{background:#f5faf9;color:#365561;font-size:14px;padding:4px 25px 18px 44px;font-variant-numeric:tabular-nums}
+.note,footer{font-size:14px;color:#536b79}
+section.info{padding:13px 0 0}
+li{margin-bottom:7px}
+code{font-size:.92em;overflow-wrap:anywhere}
+pre{overflow:auto;font:13px/1.55 monospace;background:#173341;color:#ebfff9;padding:16px;border-radius:10px}
+footer{margin-top:26px;border-top:1px solid #c9d5db;padding-top:14px}
+@media(max-width:720px){
+main{padding:24px 14px}.cards{grid-template-columns:1fr;gap:7px}article{padding:10px 14px}article b{font-size:23px}
+label{font-size:14px;padding:8px}.cols{grid-template-columns:repeat(4,1fr);gap:8px;font-size:14px;padding:13px 10px}
+.cols>:first-child{grid-column:1/-1}.legend div:first-child{display:none}.legend{font-size:11px}
+.badge{font-size:12px}.calls{font-size:13px}.extra{padding:5px 13px 15px}}
+@media print{.panel{display:block}nav,input,label{display:none}.panel:before{content:attr(aria-label);font-weight:700;padding:10px}.cols{break-inside:avoid}}
+</style></head>
+<body><main>
+<header>feathers-dataloader<nav><a href="compare.mjs">Benchmark script</a><a href="results.json">Raw samples</a></nav></header>
+<h1>0.2.1 vs. v1</h1>
+<p class="intro">V1 reduces the cost of simple lookups. With richer params, the fields that identify a batch have the biggest effect on performance.</p>
+<div class="cards">
+<article><b>45.1% less heap</b>100 loads with stable auth, user and query params on a mock service</article>
+<article><b>38.2% less time</b>The same 100 loads on the Feathers memory adapter</article>
+<article><b>1 → 100 calls</b>A different trace ID on every load splits the batch in v1</article>
+</div>
+<input type="radio" name="metric" id="one" checked><label for="one">Feathers memory</label>
+<input type="radio" name="metric" id="two"><label for="two">Loader overhead</label>
+<input type="radio" name="metric" id="three"><label for="three">Params</label>
+<input type="radio" name="metric" id="four"><label for="four">Retained heap</label>
+<section class="panel" aria-label="Feathers memory" id="adapter"><div class="cols legend"><div>Workload</div><div>0.2.1 · µs</div><div>v1 · µs</div><div>Change</div><div>find() calls</div></div>
+<details><summary class="cols"><strong>No params</strong>
+<span class="value v0">463.5<i style="width:100.00%"></i></span>
+<span class="value v1">284.4<i style="width:61.36%"></i></span>
+<span class="badge less">-38.6%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>40 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 457.9 &nbsp; 460.7 &nbsp; 486.7 &nbsp; 488.2 &nbsp; 457.0 &nbsp; 454.1 &nbsp; 466.5 &nbsp; 478.5 &nbsp; 466.2 &nbsp; 450.1</div>
+<div><b>v1</b> &nbsp; 313.0 &nbsp; 268.5 &nbsp; 304.5 &nbsp; 260.0 &nbsp; 315.6 &nbsp; 254.7 &nbsp; 344.4 &nbsp; 252.3 &nbsp; 277.3 &nbsp; 291.5</div>
+</div></details>
+<details><summary class="cols"><strong>Stable params</strong>
+<span class="value v0">890.3<i style="width:100.00%"></i></span>
+<span class="value v1">550.7<i style="width:61.85%"></i></span>
+<span class="badge less">-38.2%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>28 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 805.7 &nbsp; 889.7 &nbsp; 891.0 &nbsp; 897.6 &nbsp; 905.6 &nbsp; 910.9 &nbsp; 888.4 &nbsp; 907.5 &nbsp; 880.3 &nbsp; 876.5</div>
+<div><b>v1</b> &nbsp; 566.6 &nbsp; 558.4 &nbsp; 552.1 &nbsp; 552.6 &nbsp; 547.3 &nbsp; 548.1 &nbsp; 549.2 &nbsp; 510.2 &nbsp; 598.0 &nbsp; 480.3</div>
+</div></details>
+<details><summary class="cols"><strong>100 posts with 20 authors</strong>
+<span class="value v0">773.4<i style="width:100.00%"></i></span>
+<span class="value v1">336.3<i style="width:43.49%"></i></span>
+<span class="badge less">-56.5%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>35 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 689.4 &nbsp; 689.8 &nbsp; 689.9 &nbsp; 1,051.7 &nbsp; 1,171.0 &nbsp; 797.7 &nbsp; 764.5 &nbsp; 782.2 &nbsp; 792.7 &nbsp; 716.1</div>
+<div><b>v1</b> &nbsp; 364.3 &nbsp; 308.6 &nbsp; 338.6 &nbsp; 271.6 &nbsp; 391.4 &nbsp; 334.1 &nbsp; 389.6 &nbsp; 273.1 &nbsp; 358.5 &nbsp; 300.6</div>
+</div></details>
+<details><summary class="cols"><strong>100 traces</strong>
+<span class="value v0">929.4<i style="width:20.96%"></i></span>
+<span class="value v1">4,434.7<i style="width:100.00%"></i></span>
+<span class="badge more">+377.2%</span><span class="calls">1 → 100</span></summary>
+<div class="extra"><b>18 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 889.7 &nbsp; 970.2 &nbsp; 928.5 &nbsp; 935.1 &nbsp; 959.3 &nbsp; 923.9 &nbsp; 942.7 &nbsp; 930.3 &nbsp; 868.2 &nbsp; 814.4</div>
+<div><b>v1</b> &nbsp; 4,456.1 &nbsp; 4,388.5 &nbsp; 4,585.0 &nbsp; 4,499.2 &nbsp; 4,500.0 &nbsp; 4,413.2 &nbsp; 4,641.8 &nbsp; 4,390.1 &nbsp; 4,079.3 &nbsp; 3,868.5</div>
+</div></details>
+<details><summary class="cols"><strong>Traces and selector</strong>
+<span class="value v0">772.5<i style="width:94.87%"></i></span>
+<span class="value v1">814.3<i style="width:100.00%"></i></span>
+<span class="badge near">+5.4%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>28 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 764.3 &nbsp; 1,053.3 &nbsp; 927.0 &nbsp; 812.6 &nbsp; 781.3 &nbsp; 759.0 &nbsp; 767.6 &nbsp; 774.3 &nbsp; 770.6 &nbsp; 742.7</div>
+<div><b>v1</b> &nbsp; 796.6 &nbsp; 929.6 &nbsp; 865.2 &nbsp; 850.7 &nbsp; 795.7 &nbsp; 817.1 &nbsp; 805.5 &nbsp; 811.4 &nbsp; 803.5 &nbsp; 848.2</div>
+</div></details>
+</section>
+<section class="panel" aria-label="Loader overhead" id="loader"><div class="cols legend"><div>Workload</div><div>0.2.1 · µs</div><div>v1 · µs</div><div>Change</div><div>find() calls</div></div>
+<details><summary class="cols"><strong>100 separate loads</strong>
+<span class="value v0">203.2<i style="width:100.00%"></i></span>
+<span class="value v1">65.2<i style="width:32.11%"></i></span>
+<span class="badge less">-67.9%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>150 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 207.5 &nbsp; 201.8 &nbsp; 210.6 &nbsp; 204.6 &nbsp; 201.0 &nbsp; 202.1 &nbsp; 204.3 &nbsp; 210.3 &nbsp; 202.0 &nbsp; 201.8</div>
+<div><b>v1</b> &nbsp; 65.2 &nbsp; 65.3 &nbsp; 67.7 &nbsp; 65.7 &nbsp; 64.3 &nbsp; 68.3 &nbsp; 65.0 &nbsp; 67.1 &nbsp; 62.5 &nbsp; 63.0</div>
+</div></details>
+<details><summary class="cols"><strong>One array of 100 IDs</strong>
+<span class="value v0">33.9<i style="width:100.00%"></i></span>
+<span class="value v1">29.2<i style="width:86.25%"></i></span>
+<span class="badge less">-13.8%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>250 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 34.0 &nbsp; 33.8 &nbsp; 34.8 &nbsp; 34.0 &nbsp; 33.2 &nbsp; 32.9 &nbsp; 35.6 &nbsp; 35.1 &nbsp; 33.4 &nbsp; 33.7</div>
+<div><b>v1</b> &nbsp; 28.9 &nbsp; 29.4 &nbsp; 29.4 &nbsp; 28.5 &nbsp; 30.1 &nbsp; 29.3 &nbsp; 29.1 &nbsp; 28.5 &nbsp; 29.3 &nbsp; 29.2</div>
+</div></details>
+<details><summary class="cols"><strong>100 warm single-ID hits</strong>
+<span class="value v0">102.2<i style="width:100.00%"></i></span>
+<span class="value v1">55.6<i style="width:54.40%"></i></span>
+<span class="badge less">-45.6%</span><span class="calls">0 → 0</span></summary>
+<div class="extra"><b>170 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 103.9 &nbsp; 99.9 &nbsp; 103.0 &nbsp; 98.0 &nbsp; 105.4 &nbsp; 101.2 &nbsp; 104.6 &nbsp; 98.7 &nbsp; 104.0 &nbsp; 101.4</div>
+<div><b>v1</b> &nbsp; 56.7 &nbsp; 51.6 &nbsp; 56.7 &nbsp; 52.4 &nbsp; 57.0 &nbsp; 54.2 &nbsp; 57.0 &nbsp; 54.5 &nbsp; 56.9 &nbsp; 53.6</div>
+</div></details>
+<details><summary class="cols"><strong>One warm array of 100 IDs</strong>
+<span class="value v0">8.2<i style="width:40.23%"></i></span>
+<span class="value v1">20.5<i style="width:100.00%"></i></span>
+<span class="badge more">+148.6%</span><span class="calls">0 → 0</span></summary>
+<div class="extra"><b>350 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 8.0 &nbsp; 8.9 &nbsp; 8.2 &nbsp; 8.4 &nbsp; 8.2 &nbsp; 8.2 &nbsp; 8.0 &nbsp; 8.3 &nbsp; 8.1 &nbsp; 9.2</div>
+<div><b>v1</b> &nbsp; 22.6 &nbsp; 18.3 &nbsp; 21.5 &nbsp; 18.5 &nbsp; 21.5 &nbsp; 19.4 &nbsp; 22.0 &nbsp; 19.1 &nbsp; 21.7 &nbsp; 17.9</div>
+</div></details>
+<details><summary class="cols"><strong>100 overlapping pairs, 20 IDs</strong>
+<span class="value v0">250.1<i style="width:100.00%"></i></span>
+<span class="value v1">98.9<i style="width:39.57%"></i></span>
+<span class="badge less">-60.4%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>100 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 255.0 &nbsp; 242.1 &nbsp; 252.1 &nbsp; 247.3 &nbsp; 253.7 &nbsp; 241.8 &nbsp; 256.0 &nbsp; 245.5 &nbsp; 252.4 &nbsp; 248.0</div>
+<div><b>v1</b> &nbsp; 92.1 &nbsp; 107.3 &nbsp; 97.6 &nbsp; 103.0 &nbsp; 100.3 &nbsp; 103.2 &nbsp; 97.0 &nbsp; 94.0 &nbsp; 94.8 &nbsp; 107.3</div>
+</div></details>
+<details><summary class="cols"><strong>100 groups of 3 comments</strong>
+<span class="value v0">228.1<i style="width:100.00%"></i></span>
+<span class="value v1">85.5<i style="width:37.48%"></i></span>
+<span class="badge less">-62.5%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>100 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 232.8 &nbsp; 221.0 &nbsp; 221.2 &nbsp; 227.8 &nbsp; 232.0 &nbsp; 230.1 &nbsp; 228.4 &nbsp; 228.8 &nbsp; 226.7 &nbsp; 224.5</div>
+<div><b>v1</b> &nbsp; 85.5 &nbsp; 87.0 &nbsp; 90.3 &nbsp; 85.3 &nbsp; 85.7 &nbsp; 85.5 &nbsp; 84.6 &nbsp; 83.7 &nbsp; 84.0 &nbsp; 87.7</div>
+</div></details>
+<details><summary class="cols"><strong>Refresh one ID after 100 cached IDs</strong>
+<span class="value v0">46.6<i style="width:100.00%"></i></span>
+<span class="value v1">2.5<i style="width:5.30%"></i></span>
+<span class="badge less">-94.7%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>130 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 42.0 &nbsp; 49.5 &nbsp; 43.3 &nbsp; 48.9 &nbsp; 43.4 &nbsp; 48.9 &nbsp; 44.3 &nbsp; 50.2 &nbsp; 44.1 &nbsp; 49.8</div>
+<div><b>v1</b> &nbsp; 2.4 &nbsp; 2.9 &nbsp; 2.3 &nbsp; 2.7 &nbsp; 2.2 &nbsp; 2.4 &nbsp; 2.4 &nbsp; 2.5 &nbsp; 2.5 &nbsp; 2.8</div>
+</div></details>
+</section>
+<section class="panel" aria-label="Params" id="params"><div class="cols legend"><div>Workload</div><div>0.2.1 · µs</div><div>v1 · µs</div><div>Change</div><div>find() calls</div></div>
+<details><summary class="cols"><strong>Stable auth, user and query</strong>
+<span class="value v0">490.8<i style="width:100.00%"></i></span>
+<span class="value v1">170.1<i style="width:34.65%"></i></span>
+<span class="badge less">-65.3%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>55 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 482.3 &nbsp; 492.6 &nbsp; 490.4 &nbsp; 494.5 &nbsp; 482.5 &nbsp; 500.0 &nbsp; 491.3 &nbsp; 490.0 &nbsp; 490.2 &nbsp; 495.1</div>
+<div><b>v1</b> &nbsp; 169.3 &nbsp; 171.1 &nbsp; 181.4 &nbsp; 176.9 &nbsp; 168.8 &nbsp; 170.1 &nbsp; 168.8 &nbsp; 147.6 &nbsp; 176.2 &nbsp; 170.0</div>
+</div></details>
+<details><summary class="cols"><strong>With nested request metadata</strong>
+<span class="value v0">495.4<i style="width:100.00%"></i></span>
+<span class="value v1">466.9<i style="width:94.25%"></i></span>
+<span class="badge near">-5.8%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>35 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 483.6 &nbsp; 486.4 &nbsp; 500.5 &nbsp; 493.2 &nbsp; 508.6 &nbsp; 496.5 &nbsp; 509.9 &nbsp; 494.1 &nbsp; 510.3 &nbsp; 494.4</div>
+<div><b>v1</b> &nbsp; 484.2 &nbsp; 465.6 &nbsp; 481.5 &nbsp; 462.5 &nbsp; 478.3 &nbsp; 454.3 &nbsp; 468.2 &nbsp; 452.6 &nbsp; 474.4 &nbsp; 463.9</div>
+</div></details>
+<details><summary class="cols"><strong>Nested metadata, selector</strong>
+<span class="value v0">499.2<i style="width:90.83%"></i></span>
+<span class="value v1">549.6<i style="width:100.00%"></i></span>
+<span class="badge more">+10.1%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>45 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 502.8 &nbsp; 493.3 &nbsp; 492.3 &nbsp; 491.0 &nbsp; 497.7 &nbsp; 508.9 &nbsp; 488.1 &nbsp; 507.3 &nbsp; 500.6 &nbsp; 510.3</div>
+<div><b>v1</b> &nbsp; 549.9 &nbsp; 550.6 &nbsp; 543.9 &nbsp; 552.5 &nbsp; 544.5 &nbsp; 549.2 &nbsp; 562.0 &nbsp; 545.3 &nbsp; 549.1 &nbsp; 563.2</div>
+</div></details>
+<details><summary class="cols"><strong>Nested metadata, one 100-ID array</strong>
+<span class="value v0">40.7<i style="width:65.23%"></i></span>
+<span class="value v1">62.4<i style="width:100.00%"></i></span>
+<span class="badge more">+53.3%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>150 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 40.9 &nbsp; 40.4 &nbsp; 41.8 &nbsp; 42.7 &nbsp; 40.1 &nbsp; 40.1 &nbsp; 38.8 &nbsp; 42.7 &nbsp; 40.3 &nbsp; 41.2</div>
+<div><b>v1</b> &nbsp; 64.0 &nbsp; 62.3 &nbsp; 63.5 &nbsp; 62.4 &nbsp; 61.0 &nbsp; 64.4 &nbsp; 61.9 &nbsp; 61.5 &nbsp; 64.6 &nbsp; 62.3</div>
+</div></details>
+<details><summary class="cols"><strong>100 trace IDs</strong>
+<span class="value v0">535.2<i style="width:43.26%"></i></span>
+<span class="value v1">1,237.2<i style="width:100.00%"></i></span>
+<span class="badge more">+131.2%</span><span class="calls">1 → 100</span></summary>
+<div class="extra"><b>14 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 532.5 &nbsp; 553.9 &nbsp; 486.2 &nbsp; 535.7 &nbsp; 510.3 &nbsp; 554.7 &nbsp; 475.3 &nbsp; 539.1 &nbsp; 546.0 &nbsp; 534.7</div>
+<div><b>v1</b> &nbsp; 1,299.2 &nbsp; 1,234.3 &nbsp; 1,239.1 &nbsp; 1,235.3 &nbsp; 1,235.2 &nbsp; 1,243.5 &nbsp; 1,229.3 &nbsp; 1,267.2 &nbsp; 1,249.1 &nbsp; 1,221.6</div>
+</div></details>
+<details><summary class="cols"><strong>100 trace IDs, selector</strong>
+<span class="value v0">505.9<i style="width:94.02%"></i></span>
+<span class="value v1">538.1<i style="width:100.00%"></i></span>
+<span class="badge near">+6.4%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>45 repetitions per sample</b> · µs per workload
+<div><b>0.2.1</b> &nbsp; 966.0 &nbsp; 525.9 &nbsp; 512.5 &nbsp; 499.0 &nbsp; 510.2 &nbsp; 507.0 &nbsp; 503.5 &nbsp; 490.7 &nbsp; 504.8 &nbsp; 499.8</div>
+<div><b>v1</b> &nbsp; 548.2 &nbsp; 539.1 &nbsp; 536.7 &nbsp; 536.2 &nbsp; 544.3 &nbsp; 525.3 &nbsp; 537.9 &nbsp; 536.3 &nbsp; 573.8 &nbsp; 538.2</div>
+</div></details>
+</section>
+<section class="panel" aria-label="Retained heap" id="heap"><div class="cols legend"><div>Workload</div><div>0.2.1 · KiB</div><div>v1 · KiB</div><div>Change</div><div>find() calls</div></div>
+<details><summary class="cols"><strong>100 separate loads</strong>
+<span class="value v0">50.9<i style="width:100.00%"></i></span>
+<span class="value v1">39.3<i style="width:77.37%"></i></span>
+<span class="badge less">-22.6%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>160 live service loaders per sample</b> · KiB per workload
+<div><b>0.2.1</b> &nbsp; 50.9 &nbsp; 50.8 &nbsp; 50.9 &nbsp; 50.8 &nbsp; 50.9</div>
+<div><b>v1</b> &nbsp; 39.4 &nbsp; 39.3 &nbsp; 39.4 &nbsp; 39.3 &nbsp; 39.3</div>
+<div>DataLoader instances per service · 1 → 1</div>
+</div></details>
+<details><summary class="cols"><strong>One array of 100 IDs</strong>
+<span class="value v0">40.1<i style="width:100.00%"></i></span>
+<span class="value v1">39.3<i style="width:97.99%"></i></span>
+<span class="badge near">-2.0%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>160 live service loaders per sample</b> · KiB per workload
+<div><b>0.2.1</b> &nbsp; 40.1 &nbsp; 40.0 &nbsp; 40.1 &nbsp; 40.1 &nbsp; 40.1</div>
+<div><b>v1</b> &nbsp; 39.2 &nbsp; 39.3 &nbsp; 39.3 &nbsp; 39.2 &nbsp; 39.3</div>
+<div>DataLoader instances per service · 1 → 1</div>
+</div></details>
+<details><summary class="cols"><strong>100 overlapping pairs, 20 IDs</strong>
+<span class="value v0">86.2<i style="width:100.00%"></i></span>
+<span class="value v1">67.7<i style="width:78.52%"></i></span>
+<span class="badge less">-21.5%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>160 live service loaders per sample</b> · KiB per workload
+<div><b>0.2.1</b> &nbsp; 86.2 &nbsp; 86.2 &nbsp; 86.3 &nbsp; 86.2 &nbsp; 86.2</div>
+<div><b>v1</b> &nbsp; 67.7 &nbsp; 67.7 &nbsp; 67.7 &nbsp; 67.7 &nbsp; 67.8</div>
+<div>DataLoader instances per service · 1 → 1</div>
+</div></details>
+<details><summary class="cols"><strong>100 groups of 3 comments</strong>
+<span class="value v0">75.9<i style="width:100.00%"></i></span>
+<span class="value v1">63.6<i style="width:83.83%"></i></span>
+<span class="badge less">-16.2%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>160 live service loaders per sample</b> · KiB per workload
+<div><b>0.2.1</b> &nbsp; 75.8 &nbsp; 75.9 &nbsp; 75.9 &nbsp; 75.8 &nbsp; 75.9</div>
+<div><b>v1</b> &nbsp; 63.6 &nbsp; 63.5 &nbsp; 63.6 &nbsp; 63.6 &nbsp; 63.6</div>
+<div>DataLoader instances per service · 1 → 1</div>
+</div></details>
+<details><summary class="cols"><strong>Stable auth, user and query</strong>
+<span class="value v0">79.2<i style="width:100.00%"></i></span>
+<span class="value v1">43.5<i style="width:54.86%"></i></span>
+<span class="badge less">-45.1%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>160 live service loaders per sample</b> · KiB per workload
+<div><b>0.2.1</b> &nbsp; 79.2 &nbsp; 79.2 &nbsp; 79.2 &nbsp; 79.2 &nbsp; 79.3</div>
+<div><b>v1</b> &nbsp; 43.5 &nbsp; 43.5 &nbsp; 43.5 &nbsp; 43.4 &nbsp; 43.4</div>
+<div>DataLoader instances per service · 1 → 1</div>
+</div></details>
+<details><summary class="cols"><strong>With nested request metadata</strong>
+<span class="value v0">79.2<i style="width:100.00%"></i></span>
+<span class="value v1">47.0<i style="width:59.35%"></i></span>
+<span class="badge less">-40.6%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>160 live service loaders per sample</b> · KiB per workload
+<div><b>0.2.1</b> &nbsp; 79.2 &nbsp; 79.2 &nbsp; 79.2 &nbsp; 79.2 &nbsp; 79.2</div>
+<div><b>v1</b> &nbsp; 47.1 &nbsp; 47.0 &nbsp; 47.0 &nbsp; 47.1 &nbsp; 47.0</div>
+<div>DataLoader instances per service · 1 → 1</div>
+</div></details>
+<details><summary class="cols"><strong>Nested metadata, selector</strong>
+<span class="value v0">79.2<i style="width:100.00%"></i></span>
+<span class="value v1">44.3<i style="width:56.00%"></i></span>
+<span class="badge less">-44.0%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>160 live service loaders per sample</b> · KiB per workload
+<div><b>0.2.1</b> &nbsp; 79.2 &nbsp; 79.2 &nbsp; 79.3 &nbsp; 79.2 &nbsp; 79.2</div>
+<div><b>v1</b> &nbsp; 44.3 &nbsp; 44.3 &nbsp; 44.3 &nbsp; 44.4 &nbsp; 44.4</div>
+<div>DataLoader instances per service · 1 → 1</div>
+</div></details>
+<details><summary class="cols"><strong>Nested metadata, one 100-ID array</strong>
+<span class="value v0">40.6<i style="width:98.87%"></i></span>
+<span class="value v1">41.0<i style="width:100.00%"></i></span>
+<span class="badge near">+1.1%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>160 live service loaders per sample</b> · KiB per workload
+<div><b>0.2.1</b> &nbsp; 40.6 &nbsp; 40.6 &nbsp; 40.5 &nbsp; 40.5 &nbsp; 40.6</div>
+<div><b>v1</b> &nbsp; 41.0 &nbsp; 40.9 &nbsp; 41.0 &nbsp; 40.9 &nbsp; 41.0</div>
+<div>DataLoader instances per service · 1 → 1</div>
+</div></details>
+<details><summary class="cols"><strong>100 trace IDs</strong>
+<span class="value v0">79.0<i style="width:37.96%"></i></span>
+<span class="value v1">208.1<i style="width:100.00%"></i></span>
+<span class="badge more">+163.4%</span><span class="calls">1 → 100</span></summary>
+<div class="extra"><b>36 live service loaders per sample</b> · KiB per workload
+<div><b>0.2.1</b> &nbsp; 79.0 &nbsp; 78.1 &nbsp; 79.5 &nbsp; 77.7 &nbsp; 79.4</div>
+<div><b>v1</b> &nbsp; 208.3 &nbsp; 208.1 &nbsp; 208.3 &nbsp; 208.0 &nbsp; 208.1</div>
+<div>DataLoader instances per service · 1 → 100</div>
+</div></details>
+<details><summary class="cols"><strong>100 trace IDs, selector</strong>
+<span class="value v0">79.2<i style="width:100.00%"></i></span>
+<span class="value v1">44.0<i style="width:55.53%"></i></span>
+<span class="badge less">-44.5%</span><span class="calls">1 → 1</span></summary>
+<div class="extra"><b>160 live service loaders per sample</b> · KiB per workload
+<div><b>0.2.1</b> &nbsp; 79.2 &nbsp; 79.1 &nbsp; 79.2 &nbsp; 79.2 &nbsp; 79.2</div>
+<div><b>v1</b> &nbsp; 44.0 &nbsp; 44.0 &nbsp; 44.0 &nbsp; 44.0 &nbsp; 44.0</div>
+<div>DataLoader instances per service · 1 → 1</div>
+</div></details>
+</section>
+<p class="note">Lower is better. Bars compare the two versions within each row. Change is relative to 0.2.1. Open a row to see every sample. The calls column shows 0.2.1 → v1.</p>
+<section class="info"><h2>V1 before and after memoization</h2><p>A separate run alternated the two v1 builds on this machine, with ten samples per version. The earlier v1 build serialized params on every call. A repeated plain object now becomes eligible for reuse after two calls. Nested values are checked before reuse.</p><div class="panel" style="display:block"><div class="cols legend"><div>Workload</div><div>Before · µs</div><div>After · µs</div><div>Change</div><div>Heap · KiB</div></div><div class="cols" style="border-top:1px solid var(--border)"><div>Stable auth, user and query</div><div>599.4</div><div>197.8</div><div>-67.0%</div><div>39.9 → 43.4</div></div>
+<div class="cols" style="border-top:1px solid var(--border)"><div>With nested request metadata</div><div>1,307.6</div><div>489.3</div><div>-62.6%</div><div>40.9 → 47.0</div></div>
+<div class="cols" style="border-top:1px solid var(--border)"><div>Nested metadata, selector</div><div>541.1</div><div>553.3</div><div>+2.3%</div><div>40.4 → 44.3</div></div>
+<div class="cols" style="border-top:1px solid var(--border)"><div>Feathers · stable params</div><div>796.6</div><div>440.9</div><div>-44.7%</div><div>—</div></div>
+<div class="cols" style="border-top:1px solid var(--border)"><div>Feathers · 100 posts with 20 authors</div><div>660.8</div><div>296.0</div><div>-55.2%</div><div>—</div></div>
+<div class="cols" style="border-top:1px solid var(--border)"><div>Feathers · 100 traces</div><div>4,491.1</div><div>4,220.9</div><div>-6.0%</div><div>—</div></div>
+</div><details><summary style="padding:10px">Paired timing samples in µs</summary><div class="extra"><b>Stable auth, user and query</b><div>Before &nbsp; 573.3 &nbsp; 630.0 &nbsp; 713.7 &nbsp; 625.6 &nbsp; 615.9 &nbsp; 569.8 &nbsp; 557.3 &nbsp; 582.8 &nbsp; 634.9 &nbsp; 528.7</div><div>After &nbsp; 263.3 &nbsp; 186.9 &nbsp; 188.0 &nbsp; 153.1 &nbsp; 220.5 &nbsp; 207.5 &nbsp; 224.0 &nbsp; 177.4 &nbsp; 231.6 &nbsp; 177.0</div></div><div class="extra"><b>With nested request metadata</b><div>Before &nbsp; 1229.5 &nbsp; 1244.1 &nbsp; 1280.9 &nbsp; 1559.8 &nbsp; 1367.1 &nbsp; 1384.6 &nbsp; 1311.7 &nbsp; 1303.6 &nbsp; 1273.8 &nbsp; 1323.4</div><div>After &nbsp; 476.2 &nbsp; 460.9 &nbsp; 504.6 &nbsp; 663.4 &nbsp; 500.6 &nbsp; 489.5 &nbsp; 504.8 &nbsp; 478.4 &nbsp; 489.0 &nbsp; 466.7</div></div><div class="extra"><b>Nested metadata, selector</b><div>Before &nbsp; 547.9 &nbsp; 535.9 &nbsp; 529.3 &nbsp; 533.9 &nbsp; 541.4 &nbsp; 548.6 &nbsp; 540.8 &nbsp; 571.9 &nbsp; 564.2 &nbsp; 540.8</div><div>After &nbsp; 558.8 &nbsp; 549.2 &nbsp; 552.8 &nbsp; 553.2 &nbsp; 553.4 &nbsp; 563.2 &nbsp; 552.2 &nbsp; 566.2 &nbsp; 546.2 &nbsp; 563.8</div></div><div class="extra"><b>Feathers memory, stable params</b><div>Before &nbsp; 792.6 &nbsp; 798.8 &nbsp; 800.9 &nbsp; 775.1 &nbsp; 794.3 &nbsp; 765.1 &nbsp; 771.8 &nbsp; 814.0 &nbsp; 870.1 &nbsp; 850.8</div><div>After &nbsp; 460.9 &nbsp; 426.8 &nbsp; 447.2 &nbsp; 422.4 &nbsp; 438.8 &nbsp; 426.7 &nbsp; 442.9 &nbsp; 417.8 &nbsp; 478.6 &nbsp; 465.0</div></div><div class="extra"><b>Feathers memory, 100 posts with 20 authors</b><div>Before &nbsp; 662.3 &nbsp; 674.1 &nbsp; 672.5 &nbsp; 658.7 &nbsp; 658.2 &nbsp; 666.2 &nbsp; 659.3 &nbsp; 642.0 &nbsp; 639.0 &nbsp; 683.2</div><div>After &nbsp; 302.1 &nbsp; 296.6 &nbsp; 305.6 &nbsp; 294.2 &nbsp; 295.4 &nbsp; 248.2 &nbsp; 302.7 &nbsp; 227.0 &nbsp; 325.9 &nbsp; 273.2</div></div><div class="extra"><b>Feathers memory, 100 traces</b><div>Before &nbsp; 3558.5 &nbsp; 3635.8 &nbsp; 3737.7 &nbsp; 4453.5 &nbsp; 4152.0 &nbsp; 5692.9 &nbsp; 4528.6 &nbsp; 4747.0 &nbsp; 5120.6 &nbsp; 4678.2</div><div>After &nbsp; 3683.0 &nbsp; 3603.9 &nbsp; 3755.7 &nbsp; 3715.7 &nbsp; 4243.7 &nbsp; 4390.6 &nbsp; 4198.1 &nbsp; 4249.2 &nbsp; 4492.9 &nbsp; 4594.4</div></div></details><p class="note">The heap column shows before → after per live service loader on the mock service. The selector in this benchmark returns a new object each time, so its key still needs serialization. The trace test also uses a new object per load.</p>
+<h2>What changes the results?</h2>
+<p>The 0.2.1 default uses four fields. V1 also includes custom params, which can prevent accidental sharing between callers. In this test the extra request metadata and trace IDs have no effect on the records returned. Selecting just the original four fields brings the v1 Feathers trace case from 100 queries back to one.</p>
+<pre>const cacheParamsFn = ({ provider, authentication, user, query }) =&gt; ({
+  provider, authentication, user, query
+})</pre>
+<p>Only omit fields that are safe to share. Include any tenant, authorization, transaction and query information that affects service behavior. A shared batch uses the first call’s full params.</p>
+<p>For repeated arrays, 0.2.1 reuses a cached array. V1 builds a fresh array from cached records. Both avoid a second service call. Passing one array also means the loader computes batch identity once. Both builds in this snapshot sorted keys as strings. V1 now preserves input order.</p></section>
+<section class="info"><h2>How to read the measurements</h2>
+<ul>
+<li>Each timing is the median of ten sample means after two warm-ups per version. Execution order alternates. Each sample repeats a complete workload 18–350 times. The timer excludes setup for warm reads and refreshes. The script checks returned IDs and service-call counts.</li>
+<li>Feathers uses a 100-row memory store and counts calls in a before-find hook. The other tabs use an async mock that generates matching rows. All timings are local and include no database or network latency.</li>
+<li>Loads run concurrently within each workload. Cold workloads create a fresh request loader. The refresh test clears a prefilled service and reloads one ID. The two array tests with warm and cold caches use 100 IDs each.</li>
+<li>Stable params include a provider, JWT-shaped authentication, a user and an active-record filter. Nested request metadata adds a locale, two flags, 20 numbers and a nested source field. Trace tests deliberately give each ID a unique trace.</li>
+<li>Heap is the median of five changes in V8 heap usage after forced garbage collection, divided by the number of live service loaders. Each sample retains 160 loaders, or 36 for the 100-trace stress test. Shared input fixtures are excluded. Peak allocations and process RSS are outside this measurement.</li>
+</ul>
+<pre>node --expose-gc benchmarks/compare.mjs &gt; results.json</pre></section>
+<footer>Apple M3 Pro · Node v22.22.0 · Feathers 5.0.37 · DataLoader 2.2.3<br>Baseline 67d4c4e · v1 dc18104 plus working-tree source changes · ESM / ES2022<br>Static snapshot. The JSON file contains the dependency versions, build hashes and measurements.</footer>
+</main></body></html>

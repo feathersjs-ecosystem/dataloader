@@ -2,97 +2,65 @@
 outline: deep
 ---
 
-# Loader utilities
+# Utilities and custom DataLoaders
 
-The package re-exports `DataLoader` and provides helpers for writing custom batch functions. These utilities can be used independently of `AppLoader` and `ServiceLoader`.
+For services with a standard `find()` method, use [ServiceLoader](./service-loader.md). For a custom bulk endpoint, the package also exports `DataLoader` and helpers for matching results to keys.
 
-## DataLoader(batchLoadFn, options)
+## Write a batch function
 
-This is the [DataLoader class](https://github.com/graphql/dataloader) from the `dataloader` package. A batch function receives an array of keys and must return one result per key in the same order.
+Suppose `directory.fetchUsers(ids)` returns users in any order and omits missing IDs. Use `uniqueResults` to put each response in the position DataLoader expects.
 
 ```js
-import { DataLoader, uniqueKeys, uniqueResults } from 'feathers-dataloader'
+import {
+  DataLoader,
+  cacheKeyFn,
+  uniqueResults
+} from 'feathers-dataloader'
 
-const users = app.service('users')
-const usersLoader = new DataLoader(
-  async (keys) => {
-    const result = await users.find({
-      ...params,
-      paginate: false,
-      query: { id: { $in: uniqueKeys([...keys]) } }
-    })
-    return uniqueResults([...keys], result)
+const users = new DataLoader(
+  async (ids) => {
+    const records = await directory.fetchUsers([...ids])
+
+    return uniqueResults(ids, records)
   },
-  { maxBatchSize: 100 }
+  { cacheKeyFn }
 )
 
-const user = await usersLoader.load(1)
+const authors = await users.loadMany([7, 3, 7, 99])
 ```
 
-Create custom loaders within a request. Refer to the DataLoader documentation for configuration options.
+Create one instance per request. See the [DataLoader documentation](https://github.com/graphql/dataloader) for custom batching options.
 
-## uniqueKeys(keys)
-
-Deduplicates keys while retaining the first occurrence's value and input order. Primitive types remain distinct: `1` and `'1'` are different keys. Object IDs are compared by their string representation, so equivalent Mongo ObjectIds and their string forms match.
+## Result helpers
 
 ```js
-uniqueKeys([2, 1, 2, 3]) // [2, 1, 3]
-uniqueKeys([1, '1', 1]) // [1, '1']
+import {
+  uniqueKeys,
+  uniqueResults,
+  uniqueResultsMulti
+} from 'feathers-dataloader'
+
+const ada = { id: 7, name: 'Ada' }
+const lin = { id: 3, name: 'Lin' }
+
+uniqueKeys([7, 3, 7, 99])
+// [7, 3, 99]
+
+uniqueResults([7, 3, 7, 99], [lin, ada])
+// [ada, lin, ada, null]
+
+const comments = [{ postId: 101 }, { postId: 101 }]
+
+uniqueResultsMulti([101, 102], comments, 'postId')
+// [comments, null]
 ```
 
-Use string or number IDs suitable for your service.
+| Helper                                                  | Returns                                        |
+| ------------------------------------------------------- | ---------------------------------------------- |
+| `uniqueKeys(keys)`                                      | Distinct keys in first-seen order              |
+| `uniqueResults(keys, result, key?, defaultValue?)`      | One record per requested key                   |
+| `uniqueResultsMulti(keys, result, key?, defaultValue?)` | A group of records per requested key           |
+| `cacheKeyFn(value)`                                     | `String(value)`                                |
+| `stableStringify(value)`                                | JSON with consistent plain-object key ordering |
 
-## uniqueResults(keys, result, key = 'id', defaultValue = null)
-
-Maps service records to requested keys, returning one record or the default value per key. Accepts an array or a paginated `{ data: [...] }` result. The matching field supports dot notation. Key comparisons follow the same rules as `uniqueKeys()`.
-
-```js
-const records = [
-  { id: 1, profile: { externalId: 'a' } },
-  { id: 2, profile: { externalId: 'b' } }
-]
-
-uniqueResults([2, 1, 9], records)
-// [records[1], records[0], null]
-
-uniqueResults(['b', 'a'], { data: records }, 'profile.externalId')
-// [records[1], records[0]]
-```
-
-Use a unique matching field, or `uniqueResultsMulti()` for all matches.
-
-## uniqueResultsMulti(keys, result, key = 'id', defaultValue = null)
-
-Maps each key to an array of all matching records, preserving service response order within each group. Supports the same result forms and dot paths as `uniqueResults()`.
-
-```js
-const comments = [
-  { id: 11, postId: 1 },
-  { id: 12, postId: 1 },
-  { id: 13, postId: 2 }
-]
-
-uniqueResultsMulti([2, 1, 9], comments, 'postId')
-// [[comments[2]], [comments[0], comments[1]], null]
-
-uniqueResultsMulti([9], comments, 'postId', [])
-// [[]]
-```
-
-The default for a missing group is `null`. Supply an array as `defaultValue` if a custom batch function needs that shape.
-
-## defaultCacheKeyFn(id)
-
-The default ID cache-key function used by the underlying DataLoader and the key-matching utilities. Primitives are returned unchanged; object IDs use their string representation. For example, `defaultCacheKeyFn(1)` is `1`, `defaultCacheKeyFn('1')` is `'1'`, and a Mongo ObjectId produces its hex string.
-
-## stableStringify(value)
-
-Produces JSON with stable key order for plain objects. Accepts JSON-serializable values and throws a `GeneralError` for functions.
-
-```js
-stableStringify({ b: 2, a: 1 }) === stableStringify({ a: 1, b: 2 }) // true
-```
-
-## Type exports
-
-The package exports `Params`, `ResultWithId`, and `ServiceResult<T>` for service-call parameters and result mapping, plus `AppLoaderOptions`, `ServiceConfig`, `ServiceLoaderOptions`, and `LoadMethod` for loader configuration.
+Both result helpers accept an array or a paginated result with a `data` array. The matching field defaults to `'id'` and missing results default to `null`.

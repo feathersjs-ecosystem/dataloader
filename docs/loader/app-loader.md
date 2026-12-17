@@ -4,9 +4,7 @@ outline: deep
 
 # AppLoader
 
-`AppLoader` creates and reuses service loaders within a request or unit of work.
-
-## new AppLoader(options)
+An `AppLoader` manages the service loaders for one request. See [Getting started](../guide.md) to set one up in a Feathers hook.
 
 ```js
 import { AppLoader } from 'feathers-dataloader'
@@ -15,50 +13,62 @@ const loader = new AppLoader({
   app,
   maxBatchSize: 100,
   services: {
-    comments: { key: 'postId', maxBatchSize: 50 }
+    comments: {
+      key: 'postId',
+      maxBatchSize: 50
+    }
   }
 })
 ```
 
-| Option         | Default                       | Description                                                              |
-| -------------- | ----------------------------- | ------------------------------------------------------------------------ |
-| `app`          | Required                      | A Feathers application.                                                  |
-| `services`     | `{}`                          | Per-service `key` and `maxBatchSize` settings, overriding global values. |
-| `key`          | Service's ID field, or `'id'` | Default field to match when loading values.                              |
-| `maxBatchSize` | `Infinity`                    | Maximum number of keys per batch.                                        |
+## Options
 
-## service(serviceName)
+`new AppLoader(options)` accepts the following options.
 
-Returns the service's `ServiceLoader`, creating it on first use. Repeated calls with the same service name return the same loader.
+| Option          | Default                        | Description                                                                          |
+| --------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
+| `app`           | Required                       | Your Feathers application                                                            |
+| `services`      | `{}`                           | Options by service path                                                              |
+| `key`           | `service.options.id` or `'id'` | Field to match on returned records                                                   |
+| `maxBatchSize`  | `Infinity`                     | Maximum number of keys in one query                                                  |
+| `cacheParamsFn` | All params                     | [Select the params used for batching and caching](./service-loader.md#cacheparamsfn) |
+
+Each service can override `key`, `maxBatchSize`, and `cacheParamsFn`. In the example, the users service inherits the 100-key limit. Comments are matched by `postId` in batches of up to 50 post IDs.
+
+## service(path)
+
+Returns the same [ServiceLoader](./service-loader.md) each time you ask for a service.
 
 ```js
-const users = loader.service('users')
-const sameUsers = loader.service('users')
-console.log(users === sameUsers) // true
+const author = await loader.service('users').load(7, params)
 
-const user = await users.load(1, params)
-const authors = await users.key('role').multi().load('author', params)
+const comments = await loader
+  .service('comments')
+  .multi()
+  .load(101, params)
 ```
-
-Each service owns separate caches. See [ServiceLoader](./service-loader.md) for loading, chaining, and params behavior.
 
 ## clear()
 
-Clears cached results for every service and returns the `AppLoader` synchronously. Existing service loaders can continue to be used.
+Clears cached results for every service and returns the loader.
 
 ```js
 loader.clear()
 ```
 
-Use `loader.service('users').clear()` to clear just one service.
+After a write to one service, use `loader.service('users').clear()` to keep the other services' caches intact.
 
 ## TypeScript
 
-`AppLoaderOptions` describes constructor options. `ServiceConfig` contains the optional `key` and `maxBatchSize` settings.
+Use `AppLoaderOptions` for the constructor and `ServiceConfig` for each entry in `services`. To make the loader available on Feathers params, add this declaration to your application's types.
 
 ```ts
-import { AppLoader, type AppLoaderOptions } from 'feathers-dataloader'
+import type { AppLoader } from 'feathers-dataloader'
+import '@feathersjs/feathers'
 
-const options: AppLoaderOptions = { app, maxBatchSize: 100 }
-const loader = new AppLoader(options)
+declare module '@feathersjs/feathers' {
+  interface Params {
+    loader?: AppLoader
+  }
+}
 ```

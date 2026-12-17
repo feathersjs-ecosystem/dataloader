@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 884 144" role="img" aria-labelledby="title">
+  <title id="title">feathers-dataloader</title>
+  <style>
+    .feathers { stroke: #152340 }
+    .dataloader { stroke: #4f46cf }
+    @media (prefers-color-scheme: dark) {
+      .feathers { stroke: #edf4ff }
+      .dataloader { stroke: #a5a8ff }
+    }
+  </style>
+  <defs>
+    <linearGradient id="plume" x1="24" y1="100" x2="128" y2="8" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4556f4"/>
+      <stop offset=".55" stop-color="#048bea"/>
+      <stop offset="1" stop-color="#0adaba"/>
+    </linearGradient>
+    <linearGradient id="vane" x1="49" y1="111" x2="135" y2="14" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7830df"/>
+      <stop offset=".52" stop-color="#4857fb"/>
+      <stop offset="1" stop-color="#08cada"/>
+    </linearGradient>
+    <path id="e" d="M32 35H0C0 24 7 18 16 18S32 24 32 35M0 35C0 46 7 52 17 52Q25 52 30 47"/>
+    <path id="a" d="M32 19V51M32 35a16 17 0 1 0-32 0 16 17 0 1 0 32 0Z"/>
+    <path id="t" d="M7 7V40Q7 55 22 51M0 19H21"/>
+    <path id="r" d="M0 19V51M0 34Q2 18 18 18"/>
+    <mask id="traces">
+      <path fill="#fff" d="M0 0h144v144H0z"/>
+      <path stroke="black" fill="none" stroke-width="5" d="M66 69h16l17-17M74 41V26M52 84h23"/>
+      <circle cx="99" cy="52" r="6"/>
+      <circle cx="74" cy="26" r="6"/>
+      <circle cx="75" cy="84" r="6"/>
+    </mask>
+  </defs>
+  <!-- Circuit traces form the barbs of the feather. -->
+  <g transform="translate(1 1)">
+    <g mask="url(#traces)">
+      <path fill="url(#plume)" d="M20 92Q26 52 53 31L57 47L62 22Q89 4 134 7C93 17 53 46 20 92Z"/>
+      <path fill="url(#vane)" d="M134 7Q134 46 113 72L91 74L106 81Q90 100 63 105L70 89L52 108L41 108Q83 45 134 7Z"/>
+    </g>
+    <path fill="url(#plume)" d="M9 125C46 61 85 28 134 7Q77 39 19 132C15 139 4 133 9 125Z"/>
+  </g>
+  <g transform="translate(158 45)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g class="feathers" stroke-width="6.4">
+      <path d="M8 51V14Q8 0 23 3M1 19H21"/>
+      <use href="#e" x="28"/>
+      <use href="#a" x="70"/>
+      <use href="#t" x="113"/>
+      <path d="M147 3V51M147 34C147 13 176 12 176 32V51"/>
+      <use href="#e" x="187"/>
+      <use href="#r" x="231"/>
+      <path d="M282 22C275 16 258 16 258 26C258 36 283 32 283 43C283 54 264 54 257 47"/>
+      <path d="M298 34H313"/>
+    </g>
+    <g class="dataloader" stroke-width="8.6">
+      <path d="M361 2V51M361 35a16 17 0 1 0-32 0 16 17 0 1 0 32 0Z"/>
+      <use href="#a" x="374"/>
+      <use href="#t" x="419"/>
+      <use href="#a" x="451"/>
+      <path d="M497 2V51"/>
+      <circle cx="527" cy="35" r="17"/>
+      <use href="#a" x="555"/>
+      <path d="M632 2V51M632 35a16 17 0 1 0-32 0 16 17 0 1 0 32 0Z"/>
+      <use href="#e" x="645"/>
+      <use href="#r" x="690"/>
+    </g>
+  </g>
+</svg>

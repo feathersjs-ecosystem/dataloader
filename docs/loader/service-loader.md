@@ -4,102 +4,133 @@ outline: deep
 
 # ServiceLoader
 
-A service loader batches relationship lookups. Obtain one through [AppLoader.service()](./app-loader.md#serviceservicename), or construct one directly.
-
-## new ServiceLoader(options)
+A `ServiceLoader` batches lookups for one Feathers service. Get one from [AppLoader](./app-loader.md) or create it directly.
 
 ```js
-import { ServiceLoader } from 'feathers-dataloader'
+const users = loader.service('users')
+```
 
-const users = new ServiceLoader({
-  app,
-  serviceName: 'users',
-  maxBatchSize: 100
+For a standalone loader, use `new ServiceLoader({ app, serviceName: 'users' })`. It accepts the same `key`, `maxBatchSize`, and `cacheParamsFn` settings as an [app's service configuration](./app-loader.md#options).
+
+## load
+
+`load(value, params?, options?)` returns a promise for a record or an array of results.
+
+```js
+const user = await users.load(7, params)
+const people = await users.load([7, 3, 7], params)
+
+const match = await users.load('ada@example.org', params, {
+  key: 'email'
 })
 ```
 
-### Options
+| Argument  | Description                                                      |
+| --------- | ---------------------------------------------------------------- |
+| `value`   | A lookup key or an array of keys                                 |
+| `params`  | Feathers params for the related service                          |
+| `options` | Override `key`, `maxBatchSize`, or `cacheParamsFn` for this call |
 
-| Option         | Default                       | Description                                 |
-| -------------- | ----------------------------- | ------------------------------------------- |
-| `app`          | Required                      | A Feathers application.                     |
-| `serviceName`  | Required                      | Name passed to `app.service()`.             |
-| `key`          | Service's ID field, or `'id'` | Default field to match when loading values. |
-| `maxBatchSize` | `Infinity`                    | Maximum number of keys per batch.           |
+A missing match returns `null`. Arrays preserve input order and duplicates. A failed single lookup rejects the promise. An array lookup returns an `Error` in each position affected by a failed service call.
 
-## load(value, params = {})
+### Queries
 
-Loads a record using the service's `find()` method with hooks. Compatible calls are batched into a `$in` query.
-
-```js
-const user = await users.load(1, params)
-const people = await users.load([2, 1, 2, 999], params)
-// [user1, user2, user2, null] when 999 is missing
-```
-
-The matching field uses the configured `key`, falling back to `service.options.id` and then `'id'`. Array values use JavaScript's default `.sort()` order (string comparison), with duplicates preserved. The input array is not mutated. A missing match returns `null`.
-
-### Params and queries
-
-Params are passed to the service, with pagination disabled and the matching query field replaced by the batch's `$in` condition. Other query conditions are retained.
-
-`$skip`, `$sort`, and `$limit` cause an error because they would apply to the whole batch. Use a direct service query when you need them. If using `$select`, include the matching field so results can be mapped to keys.
-
-### Errors
-
-A single-key load rejects on failure. Array loads can resolve with `Error` entries at failed positions. Invalid query filters reject the entire call.
+The loader calls `find()` with `paginate: false` and an `$in` condition on the matching field. Use `params.query` for additional filters and projections.
 
 ```js
-const results = await users.load([1, 2])
-for (const result of results) {
-  if (result instanceof Error) {
-    // Handle this key's failure.
+const activeUsers = await users.load([7, 3], {
+  ...params,
+  query: {
+    active: true,
+    $select: ['id', 'name']
   }
+})
+```
+
+Include the matching field in `$select`. Only [`multi()`](#multi) accepts `$sort`. Both load methods reject `$limit` and `$skip` because they would paginate the entire batch.
+
+## \_load
+
+`_load(value, params?, options?)` calls `_find()` directly. This bypasses service hooks, including permission checks. Use `load()` by default.
+
+## key
+
+`key(field)` returns a loader that matches records by a different field. The original loader keeps its settings.
+
+```js
+const byEmail = users.key('email')
+const ada = await byEmail.load('ada@example.org', params)
+```
+
+The field can be a dot path if your adapter supports it. Keys are compared as strings, so `7` and `'7'` share a cache entry.
+
+## multi
+
+`multi()` collects every match for each key. Use it for one-to-many relationships.
+
+```js
+const byPost = loader
+  .service('comments')
+  .key('postId')
+  .multi()
+
+const comments = (await byPost.load(101, params)) ?? []
+const threads = await byPost.load([101, 102], params)
+```
+
+If only post 101 has comments, `threads` is `[[commentA, commentB], null]`. Each group follows the service's result order.
+
+Use `$sort` with `load()` or `_load()` to order the records within each group. This returns post 102's comments first, then post 101's, with the newest comments first in each group.
+
+```js
+const newestFirst = await byPost.load([102, 101], {
+  ...params,
+  query: {
+    $sort: { createdAt: -1, id: -1 }
+  }
+})
+```
+
+Sort fields take priority in the order you list them. If you use `cacheParamsFn`, keep `query.$sort` in the selected params.
+
+## cacheParamsFn
+
+By default, all params participate in batching and caching. If a field changes between calls but has no effect on the result, you can leave it out of the cache key.
+
+```js
+const options = {
+  cacheParamsFn: ({ traceId, ...params }) => params
 }
+
+const author = await users.load(7, params, options)
 ```
 
-## \_load(value, params = {})
+Return a plain object containing the params that must match. The service receives the first caller's full params for the batch. Keep any fields that affect access, filtering, or transaction scope.
 
-Works like `load()`, but calls `_find()` without service hooks. The service must implement `_find()`.
+## clear
 
-```js
-const user = await users._load(1, params)
-```
-
-## key(key)
-
-Overrides the default matching field for a loader without changing the original loader. Dot notation is supported when the adapter can query the nested field.
+`clear()` clears all cached lookups for this service, including lookups by other fields. It returns the loader so you can immediately read fresh data.
 
 ```js
-const user = await users.key('email').load('reader@example.com', params)
-const event = await loader.service('events').key('metadata.externalId').load('abc', params)
-```
-
-## multi()
-
-Returns all matching records per key. Choose the field with `key()`; `multi()` takes no arguments.
-
-```js
-const byPost = loader.service('comments').key('postId').multi()
-const comments = await byPost.load(1, params) // Record[] or null
-const groups = await byPost.load([2, 1], params) // Groups for post 1, then post 2
-```
-
-`multi().key('postId')` also works. Without `key()`, the loader's default matching field is used. Missing groups return `null`.
-
-## clear()
-
-Clears all cached results for this service, including loaders created with `key()` and `multi()`. Returns the loader synchronously.
-
-```js
-users.clear()
+const updated = await users.clear().load(7, params)
 ```
 
 ## TypeScript
 
-The package exports `ServiceLoaderOptions`, `LoadMethod`, and `Params`. Load methods currently return `Promise<unknown>`; use your application's result types when needed.
+Use `ServiceLoaderOptions` for the constructor and `LoadOptions` for per-call overrides. Both load methods return `Promise<unknown>`. Apply your service's result type at the call site.
 
 ```ts
+import type { AppLoader, Params } from 'feathers-dataloader'
+
 type User = { id: number; name: string }
-const user = (await users.load(1)) as User | null
+
+export async function loadAuthor(
+  loader: AppLoader,
+  id: number,
+  params: Params
+) {
+  return (await loader
+    .service('users')
+    .load(id, params)) as User | null
+}
 ```

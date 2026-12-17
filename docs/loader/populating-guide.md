@@ -2,100 +2,102 @@
 outline: deep
 ---
 
-# Populating data
+# Populating relationships
 
-Use a request-scoped `AppLoader` to fetch related records from resolvers. Compatible lookups across records can share one batch, and repeated lookups reuse cached results.
+A page of posts needs an author and a list of comments for each post. With Feathers resolvers, each post can request its own data while the loader batches the work into one users query and one comments query.
 
-## Initialize the loader
+Start with either [request loader setup](../guide.md#create-a-loader-per-request). Both expose the loader on `context.params.loader` inside each resolver. This example uses `@feathersjs/schema` and assumes each post has an `id` and a `userId`.
 
-Register an application before hook before services start handling requests:
+## Prepare the params
+
+Build the params for the related services once, after authentication. Include the loader so nested calls share the request cache.
 
 ```js
-import { AppLoader } from 'feathers-dataloader'
+const prepareRelations = async (context) => {
+  const {
+    loader,
+    provider,
+    authentication,
+    user,
+    tenantId
+  } = context.params
 
-const initializeLoader = (context) => {
-  context.params.loader ??= new AppLoader({
-    app: context.app,
-    maxBatchSize: 100
-  })
-  return context
+  const params = {
+    loader,
+    provider,
+    authentication,
+    user,
+    tenantId
+  }
+
+  context.params.related = {
+    users: params,
+    comments: {
+      ...params,
+      query: { $sort: { createdAt: -1, id: -1 } }
+    }
+  }
 }
-
-app.hooks({ before: { all: [initializeLoader] } })
 ```
 
-## Resolve relationships
+## Resolve authors and comments
 
-This example assumes posts have `userId`, `categoryName`, and optional `tagIds`, and comments have `postId`.
+An author is a single lookup by user ID. Comments are grouped by `postId` and sorted newest first within each post. The `id` field breaks ties when two comments have the same `createdAt`.
 
 ```js
-import { hooks as schemaHooks, resolve, virtual } from '@feathersjs/schema'
-
-const relatedParams = (params) => ({
-  loader: params.loader,
-  provider: params.provider,
-  authentication: params.authentication,
-  user: params.user,
-  tenantId: params.tenantId
-})
+import {
+  hooks as schemaHooks,
+  resolve,
+  virtual
+} from '@feathersjs/schema'
 
 const postResolver = resolve({
-  author: virtual((post, context) =>
-    context.params.loader.service('users').load(post.userId, relatedParams(context.params))
-  ),
-  category: virtual((post, context) =>
-    context.params.loader
-      .service('categories')
-      .key('name')
-      .load(post.categoryName, relatedParams(context.params))
-  ),
-  tags: virtual((post, context) =>
-    context.params.loader.service('tags').load(post.tagIds ?? [], relatedParams(context.params))
-  ),
+  author: virtual((post, context) => {
+    const params = context.params.related.users
+
+    return params.loader
+      .service('users')
+      .load(post.userId, params)
+  }),
+
   comments: virtual(async (post, context) => {
-    const comments = await context.params.loader
+    const params = context.params.related.comments
+
+    const byPost = params.loader
       .service('comments')
       .key('postId')
       .multi()
-      .load(post.id, relatedParams(context.params))
 
-    return comments ?? []
+    return (await byPost.load(post.id, params)) ?? []
   })
 })
 
 app.service('posts').hooks({
   around: {
-    all: [schemaHooks.resolveResult(postResolver)]
-  }
+    all: [
+      schemaHooks.resolveExternal(),
+      schemaHooks.resolveResult(postResolver)
+    ]
+  },
+  before: { all: [prepareRelations] }
 })
 ```
 
-Feathers requires `resolveResult` as an around hook and recommends virtual properties for computed fields with database adapters. See the [Feathers resolver documentation](https://feathersjs.com/api/schema/resolvers#resolveresult).
+A missing author resolves to `null`. The comments resolver uses `?? []` so a post without comments gets an empty array.
 
-Add transaction or other service-specific params to `relatedParams` as needed. Avoid forwarding the parent post query into a users, categories, tags, or comments lookup. Also configure external resolvers on related services when those results need filtering for external clients.
-
-## Result shapes
-
-| Relationship              | Loader expression                                | Result                                             |
-| ------------------------- | ------------------------------------------------ | -------------------------------------------------- |
-| Many posts to one user    | `users.load(post.userId)`                        | User or `null`                                     |
-| One category by name      | `categories.key('name').load(post.categoryName)` | Category or `null`                                 |
-| Tags by an array of IDs   | `tags.load(post.tagIds)`                         | One record, `null`, or `Error` per input ID        |
-| One post to many comments | `comments.key('postId').multi().load(post.id)`   | Comment array or `null`                            |
-| Comments for many posts   | `comments.key('postId').multi().load(postIds)`   | One comment array, `null`, or `Error` per input ID |
-
-The example converts a missing comment group to `[]` for the application response. Array loads can contain `Error` entries; handle them before returning a response if a related lookup fails.
-
-## Nested fields
-
-```js
-const records = await loader.service('events').key('metadata.ownerId').multi().load(userId, params)
+```json
+{
+  "id": 101,
+  "userId": 7,
+  "author": { "id": 7, "name": "Ada" },
+  "comments": []
+}
 ```
 
-The adapter must support `'metadata.ownerId'` in the query. Returned records must contain the nested `metadata.ownerId` value, including when using `$select`.
+## Best practices
 
-## Avoid recursive relationships
+- Add these fields to your existing result resolver if you already have one.
+- Use [Feathers external resolvers](https://feathersjs.com/api/schema/resolvers#resolveexternal) on posts, users, and comments to control which fields reach clients.
+- Keep the relationship one-way. If posts populate comments, avoid populating the full post again inside every comment.
 
-Because `load()` runs the target service's hooks and resolvers, a post that resolves its author can trigger user resolvers too. Design the resolver graph to stop cycles such as posts → users → posts. An internal `_load()` bypasses the target service's hooks entirely; use it only when that behavior is appropriate.
-
-See the [usage guide](../guide.md) for sharing loaders and clearing results after writes.
+[ServiceLoader reference](./service-loader.md) · [Getting started](../guide.md)

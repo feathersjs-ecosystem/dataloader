@@ -1,30 +1,28 @@
 import { describe, it, expect } from 'vitest'
-import {
-  uniqueKeys,
-  uniqueResults,
-  uniqueResultsMulti,
-  stableStringify,
-  defaultCacheKeyFn
-} from '../src/utils.js'
+import { uniqueKeys, uniqueResults, uniqueResultsMulti, stableStringify, cacheKeyFn } from '../src/index.js'
 
 describe('utils.test', () => {
-  it('uniqueKeys dedupes keys', () => {
-    const keys = [1, 1, 2, 2]
-    const newKeys = uniqueKeys(keys)
-    expect(newKeys).toEqual([1, 2])
-  })
-
-  it('uniqueKeys handles prototype names and keeps numeric and string keys separate', () => {
+  it('uniqueKeys handles prototype names alongside numeric and string keys', () => {
     const keys = ['constructor', 1, '1', '__proto__', 'constructor', 'toString', 1]
-    expect(uniqueKeys(keys)).toEqual(['constructor', 1, '1', '__proto__', 'toString'])
+    expect(uniqueKeys(keys)).toEqual(['constructor', 1, '__proto__', 'toString'])
   })
 
-  it('keeps primitive types distinct when deduplicating and matching results', () => {
-    const keys = [1, '1', 0, '0', false, 'false', 1n, null, 'null', undefined, 'undefined']
-    const records = keys.map((id) => ({ id }))
-    expect(uniqueKeys([...keys, ...keys])).toEqual(keys)
-    expect(uniqueResults(keys, [...records].reverse())).toEqual(records)
-    expect(uniqueResultsMulti(keys, [...records].reverse())).toEqual(records.map((record) => [record]))
+  it('keeps the first value for each string key and matches records across types', () => {
+    const keys = [1, '1', '0', 0, '01']
+    const one = { id: '1' }
+    const zero = { id: 0 }
+    expect(uniqueKeys(keys)).toEqual([1, '0', '01'])
+    expect(uniqueResults(keys, [zero, one])).toEqual([one, one, zero, zero, null])
+    expect(uniqueResultsMulti(keys, [zero, one])).toEqual([[one], [one], [zero], [zero], null])
+  })
+
+  it('ignores missing and nullish fields while matching literal strings and falsy values', () => {
+    const keys = ['undefined', 'null', 0, false, '']
+    const matches = keys.map((code) => ({ nested: { code } }))
+    const records = [...matches, {}, { nested: { code: undefined } }, { nested: { code: null } }]
+
+    expect(uniqueResults(keys, records, 'nested.code')).toEqual(matches)
+    expect(uniqueResultsMulti(keys, { data: records }, 'nested.code')).toEqual(matches.map((item) => [item]))
   })
 
   it('compares object IDs by value and matches their string representations', () => {
@@ -66,38 +64,10 @@ describe('utils.test', () => {
     }
   )
 
-  it('uniqueResults returns proper number of results', () => {
-    const keys = [1, 2]
-    const results = [{ id: 1 }, { id: 2 }, { id: 3 }]
-    const newResults = uniqueResults(keys, results)
-    expect(newResults).toEqual([{ id: 1 }, { id: 2 }])
-  })
-
-  it('uniqueResults returns results in proper order', () => {
-    const keys = [1, 2]
-    const results = [{ id: 2 }, { id: 1 }]
-    const newResults = uniqueResults(keys, results)
-    expect(newResults).toEqual([{ id: 1 }, { id: 2 }])
-  })
-
-  it('uniqueResults returns a default value', () => {
-    const keys = [1, 2, 3]
-    const results = [{ id: 1 }, { id: 2 }]
-    const newResults = uniqueResults(keys, results)
-    expect(newResults).toEqual([{ id: 1 }, { id: 2 }, null])
-  })
-
-  it('uniqueResults supports dot notation keys', () => {
-    const keys = [1, 2]
-    const results = [
-      { nested: { id: 1 }, name: 'a' },
-      { nested: { id: 2 }, name: 'b' }
-    ]
-    const newResults = uniqueResults(keys, results, 'nested.id')
-    expect(newResults).toEqual([
-      { nested: { id: 1 }, name: 'a' },
-      { nested: { id: 2 }, name: 'b' }
-    ])
+  it('uniqueResults maps paginated records in key order and uses a custom fallback', () => {
+    const data = [{ id: 1 }, { id: 2 }, { id: 3 }]
+    const fallback = { id: 0 }
+    expect(uniqueResults([2, 4, 1], { data }, 'id', fallback)).toEqual([data[1], fallback, data[0]])
   })
 
   it('uniqueResults supports deeply nested dot notation keys', () => {
@@ -113,25 +83,9 @@ describe('utils.test', () => {
     ])
   })
 
-  it('uniqueResultsMulti returns proper number of results', () => {
-    const keys = [1, 2]
-    const results = [{ id: 1 }, { id: 2 }, { id: 3 }]
-    const newResults = uniqueResultsMulti(keys, results)
-    expect(newResults).toEqual([[{ id: 1 }], [{ id: 2 }]])
-  })
-
-  it('uniqueResultsMulti returns results in the proper order', () => {
-    const keys = [1, 2]
-    const results = [{ id: 2 }, { id: 1 }]
-    const newResults = uniqueResultsMulti(keys, results)
-    expect(newResults).toEqual([[{ id: 1 }], [{ id: 2 }]])
-  })
-
-  it('uniqueResultsMulti returns a default value', () => {
-    const keys = [1, 2, 3]
-    const results = [{ id: 1 }, { id: 2 }]
-    const newResults = uniqueResultsMulti(keys, results)
-    expect(newResults).toEqual([[{ id: 1 }], [{ id: 2 }], null])
+  it('uniqueResultsMulti maps groups in key order and uses a custom fallback', () => {
+    const data = [{ id: 1 }, { id: 2 }, { id: 3 }]
+    expect(uniqueResultsMulti([2, 4, 1], data, 'id', [])).toEqual([[data[1]], [], [data[0]]])
   })
 
   it('uniqueResultsMulti supports dot notation keys', () => {
@@ -174,25 +128,30 @@ describe('utils.test', () => {
     expect(fn).toThrow()
   })
 
+  it('stableStringify sorts null-prototype objects like ordinary objects', () => {
+    const query = Object.assign(Object.create(null), { z: 2, a: 1 })
+    expect(stableStringify({ query })).toBe(stableStringify({ query: { a: 1, z: 2 } }))
+  })
+
   it('stableStringify preserves an own __proto__ property', () => {
     const value = JSON.parse('{"z":2,"__proto__":{"value":1},"a":3}')
     expect(stableStringify(value)).toBe('{"__proto__":{"value":1},"a":3,"z":2}')
   })
 
-  it('defaultCacheKeyFn preserves primitives and stringifies object IDs', () => {
+  it('cacheKeyFn stringifies primitives and object IDs', () => {
     const _id = {
       toString() {
         return '1'
       }
     }
 
-    expect(defaultCacheKeyFn(1)).toBe(1)
-    expect(defaultCacheKeyFn('1')).toEqual('1')
-    expect(defaultCacheKeyFn(_id)).toEqual('1')
-    expect(defaultCacheKeyFn(0)).toBe(0)
-    expect(defaultCacheKeyFn('')).toBe('')
+    expect(cacheKeyFn(1)).toBe('1')
+    expect(cacheKeyFn('1')).toEqual('1')
+    expect(cacheKeyFn(_id)).toEqual('1')
+    expect(cacheKeyFn(0)).toBe('0')
+    expect(cacheKeyFn('')).toBe('')
     for (const value of [true, false, 1n, null, undefined, Symbol('id')]) {
-      expect(defaultCacheKeyFn(value)).toBe(value)
+      expect(cacheKeyFn(value)).toBe(String(value))
     }
   })
 })
