@@ -2,257 +2,151 @@
 outline: deep
 ---
 
-# Service Loader
+# ServiceLoader
 
-<BlockQuote type="danger" label="Unpublished">
-
-This package is not yet available on npm. A pre-release will be available, soon.
-
-</BlockQuote>
-
-<BlockQuote label="Work in Progress">
-
-These docs are incomplete. Feel free to review with the understanding that they will continue to evolve.
-
-</BlockQuote>
-
-## The ServiceLoader Class
-
-Create a new service-loader. This class lazily configures underlying `DataLoader` and `FindLoader` for a given service
-
-<BlockQuote label="todo">
-
-TODO: Provide Links to the DataLoader and FindLoader options.
-
-</BlockQuote>
-
-**Arguments:**
-
-- **options** `{Object}`
-  - **app** `{Object}` - A Feathers app,
-  - **serviceName** `{String}` - The name of the service
-  - **cacheMap** `{Object}` - Instance of Map (or an object with a similar API) to be used as cache. Defaults to `new Map()`
-  - **cacheParamsFn** `{Function}` - A function that returns JSON.strinify-able params of a query to be used in the `cacheMap`. This function should return a set of params that will be used to identify this unique query and removes any non-serializable items. The default function returns traverses params and removes any functions. Defaults to `defaultCacheParamsFn`
-  - **cacheKeyFn** `{Function}` - Normalize keys. `(key) => key && key.toString ? key.toString() : String(key)` Defaults to `defaultCacheKeyFn`
-
-There are two ways to create `ServiceLoader` instances.
-
-### Create With AppLoader
-
-The most common way to create `ServiceLoader` instances is through the [`AppLoader` class](/api/loader/app-loader). Here's an example:
+A `ServiceLoader` batches lookups for one Feathers service. Get one from [AppLoader](./app-loader.md) or create it directly.
 
 ```js
-const { AppLoader } = require('@feathersjs/loader')
-
-const loader = new AppLoader({ app, maxBatchSize: 500 })
-
-// This is our ServiceLoader instance
-const userLoader = loader.service('users')
+const users = loader.service('users')
 ```
 
-### Create Directly
+For a standalone loader, use `new ServiceLoader({ app, serviceName: 'users' })`. It accepts the same `key`, `maxBatchSize`, and `cacheParamsFn` settings as an [app's service configuration](./app-loader.md#options).
 
-You can also directly create an instance using the `ServiceLoader` class.
+## load
 
-```js
-const { ServiceLoader } = require('@feathersjs/loader')
-
-// This is our ServiceLoader instance
-const userLoader = new ServiceLoader({ app, serviceName: 'users' })
-```
-
-## Example
+`load(value, params?, options?)` returns a promise for a record or an array of results.
 
 ```js
-const { ServiceLoader } = require('@feathersjs/loader')
+const user = await users.load(7, params)
+const people = await users.load([7, 3, 7], params)
 
-// See DataLoader options
-const loaderOptions = {}
-
-const loader = new ServiceLoader({
-  app
-  serviceName: 'users',
-  ...loaderOptions
-})
-
-// Any Feathers Params
-const params = {}
-
-const user = await loader.load(1, params)
-const user = await loader.key('username').load('DaddyWarbucks', params)
-const users = await loader.load([1, 2, 3], params)
-
-const authorUsers = await loader.multi('role').load('author', params)
-const usersByRole = await loader.multi('role').load(['author', 'reader'], params)
-
-const user = await loader.get(1, params)
-const users = await loader.find(params)
-
-await loader.clear()
-```
-
-## Instances
-
-Each `ServiceLoader` instance provides the several methods for handling data. There are three sets of methods:
-
-- The [Chainable Loader Methods](#chainable-loader-methods): `load`, `key`, and `multi`.
-- The [Configurable Loader Method](#configurable-loader-method): `exec`.
-- The [Get and Find Methods](#cache-loader-methods): `find`, `get`, and `clear`.
-
-### Chainable Loader Methods
-
-A memorable, shorthand API for performing intelligent data loading through query/relationship batching and caching.
-
-- **load** `(id | id[], params) => Promise<RelatedData>` - loads one relationship for each `id`. The name of the attribute to use as the key will be pulled from the service options, unless changed using the chainable `key()` method, below.
-- **key** `(key: string) => { load }` - Specifies the attribute to use as the key for the relationship. This key represents the attribute name in the service specified when creating the current ServiceLoader.
-- **multi** `(key: string) => { load }` -
-
-### Configurable Loader Method
-
-This method is similar to the chainable methods in that it performs query/relationship batching and caching, but it also allows passing a custom `cacheParamsFn`.
-
-- **exec** `(options: ExecOptions) => Promise<RelatedData>` - runs the data loader with the provided options.
-  - **options** `{ExecOptions}`
-    - **id** `{id | id[]}` - the value of the `idKey` in the relationship to be loaded.
-    - **idKey** `{string}` - the key on the remote service on which to query. Will use the `id` value to retrieve each relationship.
-    - **multi** `{boolean}` - whether to return multiple results for each id/relationship. Defaults to `false`.
-    - **params** `{ServiceParams}` - additional params to provide to the underlying Feathers service.
-    - **cacheParamsFn** `() => ?` **//TODO fill in cacheParamsFn**
-
-### Get and Find Methods
-
-The `find` and `get` methods work similar to `service.find` and `service.get` and also perform result caching. They do not perform query/relationship batching.
-
-- **find** `(params) => Promise<Data>` - makes a request with the underlying service's `find` method and caches the results.
-- **_find** `(params) => Promise<Data>` - makes a request with the underlying service's `_find` method and caches the results.
-- **get** `(id, params) => Promise<Data>` - makes a request with the underlying service's `get` method and caches the results.
-- **_get** `(id, params) => Promise<Data>` - makes a request with the underlying service's `_get` method and caches the results.
-- **clear** `() => self` - clears the internal cache map.
-
-## Loading on a Custom Key
-
-You can change the key of the loaded relationship by using the `multi(keyName)` or `key(keyName)` chainable methods OR by providing the `idKey` option when calling the `exec` method.
-
-<BlockQuote label="database tip">
-
-For faster queries when you query on a different key, make sure your database has an index on the matching key.
-
-</BlockQuote>
-
-```js
-// Use `.key` to change the relationship key
-await app.service('users').key('email').load('one@test.com')
-
-// Use `.multi` to change the relationship key
-await app.service('comments').multi('userId').load(5)
-
-// Same as the previous line, but using `.exec` to change the relationship key
-await app.service('comments').exec({
-  id: 5,
-  multi: true,
-  idKey: 'userId'
+const match = await users.load('ada@example.org', params, {
+  key: 'email'
 })
 ```
 
-## Instance Examples
+| Argument  | Description                                                      |
+| --------- | ---------------------------------------------------------------- |
+| `value`   | A lookup key or an array of keys                                 |
+| `params`  | Feathers params for the related service                          |
+| `options` | Override `key`, `maxBatchSize`, or `cacheParamsFn` for this call |
 
-After you have created an `ServiceLoader` instance, as shown in the [previous example](#serviceloader-example), the following instance methods are available.
+A missing match returns `null`. Arrays preserve input order and duplicates. A failed single lookup rejects the promise. An array lookup returns an `Error` in each position affected by a failed service call.
 
-Think of a ServiceLoader as a relationship loader. One "relationship" of data is retrieved per provided `id`. A "relationship" will either contain one result or multiple results, depending on the value of `multi`.
+### Queries
 
-### Load a Single User by `id`
-
-This example returns a single user with the `id` of `1`.
+The loader calls `find()` with `paginate: false` and an `$in` condition on the matching field. Pass lookup values as the first argument and use `params.query` for additional filters and projections.
 
 ```js
-await app.service('users').load(1)
-/*
-{ id: 1, name: '...' }
-*/
+const activeUsers = await users.load([7, 3], {
+  ...params,
+  query: {
+    active: true,
+    $select: ['id', 'name']
+  }
+})
 ```
 
-### Load a Array of Users by `id`
+Both load methods reject a top-level filter on the matching field because the loader would overwrite it. Conditions inside `$and` and `$or` are preserved. For example, to exclude user 7 when loading by ID, use `query: { $and: [{ id: { $ne: 7 } }] }`.
 
-This example returns an array of users, one for each `id` in the array. The order of the returned users will match the index of their corresponding `email` in the array.
+Include the matching field in `$select`. Only [`multi()`](#multi) accepts `$sort`. Both load methods reject `$limit` and `$skip` because they would paginate the entire batch.
+
+## \_load
+
+`_load(value, params?, options?)` calls `_find()` directly. This bypasses service hooks, including permission checks. Use `load()` by default.
+
+## key
+
+`key(field)` returns a loader that matches records by a different field. The original loader keeps its settings.
 
 ```js
-await app.service('users').load([1, 2, 3])
-/*
-[
-  { id: 1, name: '...' },
-  { id: 2, name: '...' },
-  { id: 3, name: '...' }
-]
-*/
+const byEmail = users.key('email')
+const ada = await byEmail.load('ada@example.org', params)
 ```
 
-### Load a Single User by `email`
+The field can be a dot path if your adapter supports it. Keys are compared as strings, so `7` and `'7'` share a cache entry.
 
-This example returns a single user with the `email` of `icecream@strausmilk.com`.
+## multi
+
+`multi()` collects every match for each key. Use it for one-to-many relationships.
 
 ```js
-await app.service('users').key('email').load('icecream@strausmilk.com')
-/*
-{ id: 5, email: 'icecream@strausmilk.com' }
-*/
+const byPost = loader
+  .service('comments')
+  .key('postId')
+  .multi()
+
+const comments = (await byPost.load(101, params)) ?? []
+const threads = await byPost.load([101, 102], params)
 ```
 
-### Load Users by Many `email`s
+If only post 101 has comments, `threads` is `[[commentA, commentB], null]`. Each group follows the service's result order.
 
-This example returns an array of users, one for each `email` in the array. The order of the returned users will match the index of their corresponding `email` in the array. This is kind of like a query using `{ email: { $in: emails } }`, and returns the results in an idempotent order.
+Use `$sort` with `load()` or `_load()` to order the records within each group. This returns post 102's comments first, then post 101's, with the newest comments first in each group.
 
 ```js
-await app.service('users').key('email').load(['one@test.com', 'two@test.com', 'three@test.com'])
-/*
-[
-  { id: 72, email: 'one@test.com' },
-  { id: 26, email: 'two@test.com' },
-  { id: 23, email: 'three@test.com' }
-]
-*/
+const newestFirst = await byPost.load([102, 101], {
+  ...params,
+  query: {
+    $sort: { createdAt: -1, id: -1 }
+  }
+})
 ```
 
-### Load Multiple for One `userId`
+Sort fields take priority in the order you list them. If you use `cacheParamsFn`, keep `query.$sort` in the selected params.
 
-This example returns an array comments where each comment's `userId` is `1`.
+## cacheParamsFn
+
+By default, all params participate in batching and caching. If a field changes between calls but has no effect on the result, you can leave it out of the cache key.
 
 ```js
-await app.service('comments').multi('userId').load(1)
-/*
-[
-  { id: 14, userId: 1, text: '...' },
-  { id: 25, userId: 1, text: '...' },
-  { id: 52, userId: 1, text: '...' }
-]
-*/
+const options = {
+  cacheParamsFn: ({ traceId, ...params }) => params
+}
+
+const author = await users.load(7, params, options)
 ```
 
-### Load Multiple for Each `userId`
+Return a plain object containing the params that must match. Keep any fields that affect access, filtering, or transaction scope.
 
-This example returns an array comments where each comment's `userId` matches each `id` in `[1, 2, 3]`. The returned result is a two-dimensional array, where the order of results matches the order of the provided ids.
+Each batch uses the full params from its first uncached lookup. In this example, lookups can share cached records across trace IDs, but each new batch sends its own `traceId` to the service.
+
+## clear
+
+`clear(value?)` removes cached records and misses for one or more values of the current lookup field. It returns the loader immediately, so you can chain a fresh read.
 
 ```js
-await app.service('comments').multi('userId').load([1, 2, 3])
-/*
-[
-  // result set for userId of 1
-  [
-    { id: 14, userId: 1, text: '...' },
-    { id: 25, userId: 1, text: '...' },
-    { id: 52, userId: 1, text: '...' }
-  ],
-  // result set for userId of 2
-  [
-    { id: 24, userId: 2, text: '...' },
-    { id: 35, userId: 2, text: '...' },
-    { id: 62, userId: 2, text: '...' }
-  ],
-  // result set for userId of 3
-  [
-    { id: 64, userId: 3, text: '...' },
-    { id: 75, userId: 3, text: '...' },
-    { id: 12, userId: 3, text: '...' }
-  ]
-]
-*/
+const updated = await users.clear(7).load(7, params)
+```
+
+| Call                                          | What gets cleared                        |
+| --------------------------------------------- | ---------------------------------------- |
+| `users.clear([7, 3])`                         | Users 7 and 3 by ID                      |
+| `users.key('email').clear('ada@example.org')` | The lookup for that email                |
+| `byPost.clear(101)`                           | The comments group for post 101          |
+| `users.clear()`                               | All user lookups, including other fields |
+
+Clearing a value covers all params, `load()`, `_load()`, and `multi()` for that field. Clearing an ID leaves email lookups cached. Use `users.clear()` when a write affects several lookup fields.
+
+An `after` hook can [clear the entire request cache](../guide.md#clear-caches-with-an-after-hook), [clear one service](../guide.md#clear-one-service), or [clear only the affected IDs](../guide.md#clear-only-the-affected-ids). You can also [extend a service](../guide.md#clear-the-request-cache-inside-a-service) to clear the request cache before its `after` hooks run.
+
+## TypeScript
+
+Use `ServiceLoaderOptions` for the constructor and `LoadOptions` for per-call overrides. Both load methods return `Promise<unknown>`. Apply your service's result type at the call site.
+
+```ts
+import type { Params } from '@feathersjs/feathers'
+import type { AppLoader } from 'feathers-dataloader'
+
+type User = { id: number; name: string }
+
+export async function loadAuthor(
+  loader: AppLoader,
+  id: number,
+  params: Params
+) {
+  return (await loader
+    .service('users')
+    .load(id, params)) as User | null
+}
 ```

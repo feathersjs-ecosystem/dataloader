@@ -4,5 +4,11 @@
   "printWidth": 110,
   "semi": false,
   "trailingComma": "none",
-  "singleQuote": true
+  "singleQuote": true,
+  "overrides": [
+    {
+      "files": ["README.md", "docs/**/*.md"],
+      "options": { "printWidth": 60 }
+    }
+  ]
 }

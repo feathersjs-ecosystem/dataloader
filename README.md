@@ -1,6 +1,11 @@
-# feathers-dataloader
+<h1 align="center">
+  <img src="./docs/assets/feathers-dataloader.svg" alt="feathers-dataloader" width="600">
+</h1>
 
-> Reduce requests to backend services by batching calls and caching records.
+<p align="center">Batch service calls and cache records in Feathers resolvers.</p>
+
+> [!IMPORTANT]
+> **Upgrading to v1?** The [migration guide](./docs/loader/migration-guide.md) covers breaking changes, performance gains, and memory use.
 
 ## Installation
 
@@ -8,28 +13,31 @@
 npm install feathers-dataloader
 ```
 
-## Documentation
-
-Please refer to the documentation for more information.
-
-- [Documentation](./docs/index.md) - Definitions for the classes exported from this library
-- [Guide](./docs/guide.md) - Common patterns, tips, and best practices
-
 ## TLDR
 
+Fetching three posts with `get()` takes three service calls.
+
 ```ts
-Promise.all([app.service('posts').get(1), app.service('posts').get(2), app.service('posts').get(3)])
+Promise.all([
+  app.service('posts').get(1),
+  app.service('posts').get(2),
+  app.service('posts').get(3)
+])
 ```
 
-is slower than
+A single `find()` can fetch all three posts.
 
 ```ts
-app.service('posts').find({ query: { id: { $in: [1, 2, 3] } } })
+app.service('posts').find({
+  query: { id: { $in: [1, 2, 3] } }
+})
 ```
 
-Feathers Dataloader makes it easy and fast to write these kinds of queries. The loader handles coalescing all of the IDs into one request and mapping them back to the proper caller.
+Feathers DataLoader lets each caller ask for the post it needs where it needs it. The loader combines the IDs into one query and returns the right post to each caller.
 
 ```ts
+import { AppLoader } from 'feathers-dataloader'
+
 const loader = new AppLoader({ app: context.app })
 
 Promise.all([
@@ -39,110 +47,77 @@ Promise.all([
 ])
 ```
 
-is automatically converted to
+The loader makes one service call under the hood.
 
 ```ts
-app.service('posts').find({ query: { id: { $in: [1, 2, 3] } } })
-```
-
-## Quick Start
-
-```ts
-import { AppLoader } from 'feathers-dataloader'
-
-// See Guide for more information about how to better pass
-// loaders from service to service.
-const initializeLoader = (context) => {
-  if (context.params.loader) {
-    return context
-  }
-  context.params.loader = new AppLoader({ app: context.app })
-  return context
-}
-
-// Use this app hook to ensure that a loader is always configured in
-// your service hooks. You can now access context.params.loader in any hook.
-app.hooks({
-  before: {
-    all: [initializeLoader]
-  }
-})
-
-// Loaders are most commonly used in resolvers like @feathersjs/schema,
-// withResults, or fastJoin. See the Guide section for more
-// information and common usecases.
-// Pass the loader to any and all service/loader calls. This maximizes
-// performance by allowing the loader to reuse its cache and
-// batching mechanism as much as possible.
-import { resolveResult, resolve } from '@feathersjs/schema'
-
-const postResultsResolver = resolve({
-  properties: {
-    user: async (value, post, context) => {
-      const { loader } = context.params
-      return await loader.service('users').load(post.userId, { loader })
-    },
-    category: async (value, post, context) => {
-      const { loader } = context.params
-      return await loader.service('categories').key('name').load(post.categoryName, { loader })
-    },
-    tags: async (value, post, context) => {
-      const { loader } = context.params
-      return await loader.service('tags').load(post.tagIds, { loader })
-    },
-    comments: async (value, post, context) => {
-      const { loader } = context.params
-      return await loader.service('comments').multi('postId').load(post.id, { loader })
-    }
-  }
-})
-
-app.service('posts').hooks({
-  after: {
-    all: [resolveResult(postResultsResolver)]
-  }
+app.service('posts').find({
+  paginate: false,
+  query: { id: { $in: [1, 2, 3] } }
 })
 ```
 
-## Important Notes
+Repeated IDs are fetched once. Results always follow the order you asked for.
 
-### `$limit` is removed from batched queries
+![Three loads for posts 2, 1, and 2 become one find for IDs 2 and 1. The callers receive posts 2, 1, and 2.](./docs/assets/batching.svg)
 
-The dataloader works by batching multiple `.load()` calls into a single `$in` query. Because of this, `$limit` in your params would apply to the **entire batch**, not per-key. To prevent unexpected results, **`$limit` is automatically removed** from batched `load` and `_load` queries.
+```js
+// One record per ID, in input order
+const posts = await loader.service('posts').load([2, 1, 2])
+// [post2, post1, post2]
 
-For example, with `multi()`:
+// Match a different field
+const person = await loader
+  .service('users')
+  .key('email')
+  .load('reader@example.com')
 
-```ts
-// If you have 10 lists and want 4 products per list:
-loader
-  .service('saved-products')
-  .multi('listId')
-  .load(listId, {
-    query: { $limit: 4 } // This $limit is REMOVED - you'll get ALL matching products
-  })
+// Return all comments for each post
+const comments = await loader
+  .service('comments')
+  .key('postId')
+  .multi()
+  .load([1, 2])
 ```
 
-The loader batches all `listId` values into one query like `{ listId: { $in: [...allListIds] } }`. A `$limit: 4` would return only 4 products total across all lists, not 4 per list.
+A missing match returns `null`, including in `multi()` mode.
 
-If you need per-key limits, handle it after loading:
+## Built for Feathers resolvers
 
-```ts
-const products = await loader.service('saved-products').multi('listId').load(listId)
-const limitedProducts = products.slice(0, 4)
-```
+Write the `author` resolver for a single post. When Feathers resolves a page of 20 posts, the loader can combine all 20 author lookups into one `users.find()` call. The users service still runs its `find` hooks.
+
+[Set up a request loader](./docs/guide.md#create-a-loader-per-request) with a Feathers hook or [Node.js async hooks](./docs/guide.md#nodejs-async-hooks), then [resolve authors and comments](./docs/loader/populating-guide.md).
+
+## Best practices
+
+- Share one loader across all resolvers and nested calls in a request.
+- Use `load()` to run `find()` hooks. Use `_load()` only when you intend to bypass them.
+- Use `$sort` with [`multi()`](./docs/loader/service-loader.md#multi) to sort each group. Call the service directly for pagination.
+- Clear the request cache [inside the service](./docs/guide.md#clear-the-request-cache-inside-a-service) or with an [after hook](./docs/guide.md#clear-caches-with-an-after-hook) on `create`, `update`, `patch`, and `remove`.
+
+See the [usage guide](./docs/guide.md) for batching and clearing results after writes.
+
+## Documentation
+
+- [Documentation index](./docs/index.md)
+- [Usage guide](./docs/guide.md)
+- [AppLoader](./docs/loader/app-loader.md)
+- [ServiceLoader](./docs/loader/service-loader.md)
+- [Utilities and custom DataLoaders](./docs/loader/loader-utils.md)
+- [V1 migration guide](./docs/loader/migration-guide.md)
+- [Changelog](./CHANGELOG.md)
 
 ## Development
 
-This package uses [pnpm](https://pnpm.io/) and [Vitest](https://vitest.dev/) for development.
+Use the pnpm version pinned in `package.json`.
 
 ```bash
 pnpm install
-pnpm test        # Run tests once
-pnpm test:watch  # Run tests in watch mode
-pnpm coverage    # Run tests with coverage
-pnpm build       # Build the package
+pnpm run ci      # Type checking, linting, formatting, and tests
+pnpm test:watch  # Watch tests
+pnpm coverage    # Coverage report
+pnpm build       # ESM, CommonJS, and declarations in dist/
 ```
 
 ## License
 
-Licensed under the [MIT license](LICENSE).
+[MIT](./LICENSE).

@@ -2,63 +2,73 @@
 outline: deep
 ---
 
-# App Loader
+# AppLoader
 
-<BlockQuote type="danger" label="Unpublished">
-
-This package is not yet available on npm. A pre-release will be available, soon.
-
-</BlockQuote>
-
-<BlockQuote label="Work in Progress">
-
-These docs are incomplete. Feel free to review with the understanding that they will continue to evolve.
-
-</BlockQuote>
-
-## class AppLoader(options)
-
-Create a new app-loader. This is the most commonly-used class.
-
-**Arguments:**
-
-- **options** `{Object}`
-  - **app** `{Object}` - a Feathers app
-  - **services** `{Object}` - An object where each property is a service name and the value is loader options for that service. These options override the `globalLoaderOptions`. Defaults to `{}`
-  - **...globalLoaderOptions** `{Object}` - Any additional options will be assigned to every new `ServiceLoader`.
-
-### AppLoader Example
+An `AppLoader` manages the service loaders for one request. See [Getting started](../guide.md) to set one up in a Feathers hook.
 
 ```js
-const { AppLoader } = require('@feathersjs/loader')
+import { AppLoader } from 'feathers-dataloader'
 
-const appLoader = new AppLoader({
+const loader = new AppLoader({
   app,
+  maxBatchSize: 100,
   services: {
-    users: { maxBatchSize: 100 }
-  },
-  maxBatchSize: 500
+    comments: {
+      key: 'postId',
+      maxBatchSize: 50
+    }
+  }
 })
-
-const loader = appLoader.service('users')
-
-const user = await loader.load(1, params)
-const user = await loader.key('username').load('DaddyWarbucks', params)
-const users = await loader.load([1, 2, 3], params)
-
-const authorUsers = await loader.multi('role').load('author', params)
-const usersByRole = await loader.multi('role').load(['author', 'reader'], params)
-
-const user = await loader.get(1, params)
-const users = await loader.find(params)
-
-await loader.clear()
 ```
 
-### AppLoader Instances
+## Options
 
-After you have created an `AppLoader` instance, as shown in the [previous example](#apploader-example), each loader instance has single `service` method available.
+`new AppLoader(options)` accepts the following options.
 
-**Instance Methods**
+| Option          | Default                        | Description                                                                          |
+| --------------- | ------------------------------ | ------------------------------------------------------------------------------------ |
+| `app`           | Required                       | Your Feathers application                                                            |
+| `services`      | `{}`                           | Options by service path                                                              |
+| `key`           | `service.options.id` or `'id'` | Field to match on returned records                                                   |
+| `maxBatchSize`  | `Infinity`                     | Maximum number of keys in one query                                                  |
+| `cacheParamsFn` | All params                     | [Select the params used for batching and caching](./service-loader.md#cacheparamsfn) |
 
-- **service** `(servicePath: string) => ServiceLoader` - look up or create a ServiceLoader for the provided `servicePath`.
+Each service can override `key`, `maxBatchSize`, and `cacheParamsFn`. In the example, the users service inherits the 100-key limit. Comments are matched by `postId` in batches of up to 50 post IDs.
+
+## service(path)
+
+Returns the same [ServiceLoader](./service-loader.md) each time you ask for a service.
+
+```js
+const author = await loader.service('users').load(7, params)
+
+const comments = await loader
+  .service('comments')
+  .multi()
+  .load(101, params)
+```
+
+## clear()
+
+Clears cached results for every service in the current request and returns the loader. We recommend [clearing the cache inside the service](../guide.md#clear-the-request-cache-inside-a-service) after a successful write.
+
+```js
+loader.clear()
+```
+
+To [clear a single service or ID](./service-loader.md#clear), use `loader.service('users').clear()` or `loader.service('users').clear(7)`.
+
+## TypeScript
+
+Use `AppLoaderOptions` for the constructor and `ServiceConfig` for each entry in `services`. To make the loader available on Feathers params, add this declaration to your application's types.
+
+```ts
+import type { AppLoader } from 'feathers-dataloader'
+import '@feathersjs/feathers'
+
+declare module '@feathersjs/feathers' {
+  interface Params {
+    loader?: AppLoader
+  }
+}
+```

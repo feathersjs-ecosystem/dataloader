@@ -2,101 +2,65 @@
 outline: deep
 ---
 
-# Loader Utilities
+# Utilities and custom DataLoaders
 
-<BlockQuote type="danger" label="Unpublished">
+For services with a standard `find()` method, use [ServiceLoader](./service-loader.md). For a custom bulk endpoint, the package also exports `DataLoader` and helpers for matching results to keys.
 
-This package is not yet available on npm. A pre-release will be available, soon.
+## Write a batch function
 
-</BlockQuote>
-
-<BlockQuote label="Work in Progress">
-
-These docs are incomplete. Feel free to review with the understanding that they will continue to evolve.
-
-</BlockQuote>
-
-## class DataLoader(...)
-
-**class DataLoader(batchLoadFunc [, options])**
-
-This library re-exports [Dataloader](https://www.npmjs.com/package/dataloader) from its original package. Refer to [its documentation](https://github.com/graphql/dataloader) for more information. The `loaderOptions` given to `BatchLoader` will be used to configure DataLoaders. You can also import `Dataloader` along with some helpful utility functions to build custom loaders.
+Suppose `directory.fetchUsers(ids)` returns users in any order and omits missing IDs. Use `uniqueResults` to put each response in the position DataLoader expects.
 
 ```js
-const { DataLoader uniqueResults, uniqueKeys } = require("@feathersjs/loader");
+import {
+  DataLoader,
+  cacheKeyFn,
+  uniqueResults
+} from 'feathers-dataloader'
 
-const batchFn = async (keys, context) => {
-  const data = await users.find({
-    query: { id: { $in: uniqueKeys(keys) } },
-    paginate: false,
-  });
-  return uniqueResults(keys, data);
-}
+const users = new DataLoader(
+  async (ids) => {
+    const records = await directory.fetchUsers([...ids])
 
-const usersLoader = new DataLoader(
-  batchFn,
-  {
-    batch: true,
-    cache: true,
-    maxBatchSize: 100,
-    cacheKeyFn: (key) => key,
-    cacheMap: new Map()
-  }
-);
+    return uniqueResults(ids, records)
+  },
+  { cacheKeyFn }
+)
+
+const authors = await users.loadMany([7, 3, 7, 99])
 ```
 
-## uniqueKeys(keys)
+Create one instance per request. See the [DataLoader documentation](https://github.com/graphql/dataloader) for custom batching options.
 
-Returns the unique elements in an array.
-
-**Arguments:**
-
-- **keys** `{Array<String | Number>}` - The keys. May contain duplicates.
+## Result helpers
 
 ```js
-const usersLoader = new DataLoader(async keys =>
-  const data = users.find({ query: { id: { $in: uniqueKeys(keys) } } })
-  ...
-);
+import {
+  uniqueKeys,
+  uniqueResults,
+  uniqueResultsMulti
+} from 'feathers-dataloader'
+
+const ada = { id: 7, name: 'Ada' }
+const lin = { id: 3, name: 'Lin' }
+
+uniqueKeys([7, 3, 7, 99])
+// [7, 3, 99]
+
+uniqueResults([7, 3, 7, 99], [lin, ada])
+// [ada, lin, ada, null]
+
+const comments = [{ postId: 101 }, { postId: 101 }]
+
+uniqueResultsMulti([101, 102], comments, 'postId')
+// [comments, null]
 ```
 
-## uniqueResults(...)
+| Helper                                                  | Returns                                        |
+| ------------------------------------------------------- | ---------------------------------------------- |
+| `uniqueKeys(keys)`                                      | Distinct keys in first-seen order              |
+| `uniqueResults(keys, result, key?, defaultValue?)`      | One record per requested key                   |
+| `uniqueResultsMulti(keys, result, key?, defaultValue?)` | A group of records per requested key           |
+| `cacheKeyFn(value)`                                     | `String(value)`                                |
+| `stableStringify(value)`                                | JSON with consistent plain-object key ordering |
 
-#### uniqueResults(keys, result, idProp = 'id', defaultValue = null)
-
-Reorganizes the records from the service call into the result expected from the batch function. Returns one result per key and is generally used for `get({ id: 1 })`
-
-**Arguments:**
-
-- **keys** `{Array<String | Number>}` - An array of `key` elements, which the value the batch loader function will use to find the records requested.
-- **result** `{Object | Array<Object>}` - Any service method result.
-- **idProp** `{String}` - The "id" property of the records. Defaults to `'id'`.
-- **defaultValue** `{Any}` - The default value returned when there is no result matching a key. Defaults to `null`.
-
-```js
-const usersLoader = new DataLoader(async (keys) => {
-  const data = users.find({ query: { id: { $in: uniqueKeys(keys) } } })
-  return uniqueResults(keys, result, 'id', null)
-})
-```
-
-## uniqueResultsMulti(...)
-
-**uniqueResultsMulti(keys, result, idProp = 'id', defaultValue = null)**
-
-Reorganizes the records from the service call into the result expected from the batch function. Returns multiple results per key and is generally used for `find({ id: 1 })`.
-
-**Arguments:**
-
-- **keys** `{Array<String | Number>}` - An array of `key` elements, which the value the batch loader function will use to find the records requested.
-- **result** `{Object | Array<Object>}` - Any service method result.
-- **idProp** `{String}` - The "id" property of the records. Defaults to `'id'`.
-- **defaultValue** `{Any}` - The default value returned when there is no result matching a key. Defaults to `null`.
-
-```js
-const usersLoader = new DataLoader(async (keys) => {
-  const keys = uniqueKeys(keys)
-  const result = users.find({ query: { id: { $in: uniqueKeys(keys) } } })
-  return uniqueResultsMulti(keys, result, 'id', null)
-})
-```
+Both result helpers accept an array or a paginated result with a `data` array. The matching field defaults to `'id'` and missing results default to `null`.

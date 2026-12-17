@@ -1,335 +1,428 @@
 import { GeneralError } from '@feathersjs/errors'
 import DataLoader from 'dataloader'
-import {
-  stableStringify,
-  defaultCacheParamsFn,
-  defaultCacheKeyFn,
-  uniqueKeys,
-  uniqueResults,
-  uniqueResultsMulti,
-  Params,
-  CacheParamsFn,
-  ResultWithId
-} from './utils.js'
-import type { Application, Service } from '@feathersjs/feathers'
+import { cacheKeyFn, uniqueResults, uniqueResultsMulti, _ } from './utils.js'
+import type { Application, Params as FeathersParams } from '@feathersjs/feathers'
+import type { CacheParams, CacheParamsFn, Params, ResultWithId, ServiceResult } from './utils.js'
 
-/** Available loader methods */
-export type LoadMethod = 'get' | '_get' | 'find' | '_find' | 'load' | '_load'
+// Accept Feathers' declared fields without requiring a string index signature on service interfaces.
+type LoadParams = Params | Partial<FeathersParams>
 
-/**
- * Interface for cache storage implementations.
- * Compatible with Map and async cache stores like Redis.
- */
-export interface CacheMap<K = string, V = unknown> {
-  get(key: K): V | undefined | Promise<V | undefined>
-  set(key: K, value: V): unknown
-  delete(key: K): unknown
-  clear(): unknown
-  keys(): Iterable<K> | AsyncIterable<K>
-}
+export type LoadMethod = 'load' | '_load'
 
-/** Options for configuring a ServiceLoader instance */
-export interface ServiceLoaderOptions {
-  /** The Feathers application instance */
-  app: Application
-  /** Name of the service to load from */
-  serviceName: string
-  /** Custom function to extract cache-relevant params */
-  cacheParamsFn?: CacheParamsFn
-  /** Custom cache storage implementation */
-  cacheMap?: CacheMap
-  /** Custom function to generate cache keys */
-  cacheKeyFn?: (key: unknown) => string
-  [key: string]: unknown
-}
-
-interface CreateDataLoaderOptions {
-  service: Service
-  key: string
-  loaderOptions: DataLoader.Options<unknown, unknown>
-  multi: boolean
-  method: LoadMethod
-  params?: Params
-}
-
-interface ExecOptions {
-  id?: unknown
+/** Defaults can be set on the app or service and overridden for a single load. */
+export interface LoadOptions {
+  /** Field to query and match on returned records. Supports dot notation. */
   key?: string
-  params?: Params
-  multi?: boolean
-  method?: LoadMethod
+  /** Maximum keys per batch. Use a positive integer or Infinity for no limit. */
+  maxBatchSize?: number
+  /**
+   * Select the params used for batching and caching. Defaults to all params.
+   * Each batch uses the full params of its first uncached lookup.
+   * Keep every field that affects access, results, or transaction scope.
+   */
   cacheParamsFn?: CacheParamsFn
 }
 
-/** Methods returned by key() and multi() for chained loading */
-interface KeyLoadMethods {
-  load: (id: unknown, params?: Params, cacheParamsFn?: CacheParamsFn) => Promise<unknown>
-  _load: (id: unknown, params?: Params, cacheParamsFn?: CacheParamsFn) => Promise<unknown>
+export interface ServiceLoaderOptions extends LoadOptions {
+  /** Feathers application that owns the service. */
+  app: Pick<Application, 'service'>
+  /** Path passed to `app.service()`. */
+  serviceName: string
 }
 
-/** Service method signature for find/get operations */
-type ServiceMethod = (arg1?: unknown, arg2?: unknown) => Promise<unknown>
-
-/** Service with optional method implementations */
-interface ServiceWithMethods {
-  find?: ServiceMethod
-  _find?: ServiceMethod
-  get?: ServiceMethod
-  _get?: ServiceMethod
-  [key: string]: ServiceMethod | unknown
+interface LoaderState {
+  key: string
+  multi: boolean
 }
 
-/** Service with options property for accessing service configuration */
-interface ServiceWithOptions {
-  options?: {
-    id?: string
+type FindMethod = (params: Params) => Promise<ServiceResult<ResultWithId>>
+interface LoaderService {
+  options?: { id?: string }
+  find?: FindMethod
+  _find?: FindMethod
+}
+
+interface SharedLoaderOptions extends Omit<LoadOptions, 'key'> {
+  app: ServiceLoaderOptions['app']
+  service: LoaderService
+  getLoaderKey: (config: BatchConfig, params: CacheParams) => string
+  loaders: Map<string, ReturnType<typeof createBatchLoader>>
+}
+
+interface BatchConfig extends LoaderState {
+  method: LoadMethod
+  maxBatchSize: number
+}
+
+interface MemoizedKey extends BatchConfig {
+  loaderKey: string
+  unchanged: () => boolean
+}
+
+const paginationFilters = ['$skip', '$limit']
+const singleResultFilters = [...paginationFilters, '$sort']
+const emptyParams = Object.freeze({})
+
+let nextCacheParamsScope = 0
+
+const enumerableKeys = (value: object): PropertyKey[] => {
+  return Reflect.ownKeys(value).filter((key) => Object.prototype.propertyIsEnumerable.call(value, key))
+}
+
+const hasToJSON = (value: object): value is { toJSON(): unknown } =>
+  'toJSON' in value && typeof value.toJSON === 'function'
+
+const cloneParams = <T>(value: T, seen = new WeakMap<object, object>()): T => {
+  if (value === null || typeof value !== 'object') return value
+  const existing = seen.get(value)
+  if (existing) return existing as T
+
+  if (value instanceof Date) {
+    const copy = new Date(value.getTime())
+    seen.set(value, copy)
+    return copy as T
+  }
+
+  if (!Array.isArray(value) && !_.isObject(value)) return value
+
+  // Copy own fields first so even an own "__proto__" stays a data property.
+  const copy = Array.isArray(value) ? value.slice() : { ...value }
+  if (Object.getPrototypeOf(value) === null) Object.setPrototypeOf(copy, null)
+  seen.set(value, copy)
+  const fields = copy as Record<PropertyKey, unknown>
+  for (const key of enumerableKeys(copy)) {
+    fields[key] = cloneParams(fields[key], seen)
+  }
+  return copy as T
+}
+
+// DataLoader checks the cache synchronously before adding each missing key to a batch.
+// Snapshot only the first miss, even when loadMany spans several batches.
+class BatchCache extends Map<string, Promise<unknown>> {
+  params?: Params
+  private queued = 0
+  private readonly snapshots: (Params | undefined)[] = []
+
+  constructor(private readonly maxBatchSize: number) {
+    super()
+  }
+
+  override get(key: string) {
+    const cached = super.get(key)
+    if (!cached) {
+      if (this.queued % this.maxBatchSize === 0) this.snapshots.push(cloneParams(this.params))
+      this.queued++
+    }
+    return cached
+  }
+
+  takeParams(size: number) {
+    this.queued -= size
+    return this.snapshots.shift()
   }
 }
 
-const createDataLoader = ({
-  service,
-  key,
-  loaderOptions,
-  multi,
-  method,
-  params = {}
-}: CreateDataLoaderOptions) => {
+const createBatchLoader = (service: LoaderService, config: BatchConfig) => {
+  const { key, maxBatchSize, multi, method } = config
   const serviceMethod = method === '_load' ? '_find' : 'find'
-
-  const serviceWithMethod = service as unknown as ServiceWithMethods
-
-  const methodFn = serviceWithMethod[serviceMethod] as ServiceMethod | undefined
+  const methodFn = service[serviceMethod]
   if (!methodFn) {
     throw new GeneralError(
       `Cannot create a loader for a service that does not have a ${serviceMethod} method.`
     )
   }
-
   const getResults = multi ? uniqueResultsMulti : uniqueResults
+  const cacheMap = new BatchCache(maxBatchSize)
+  const dataLoader = new DataLoader<unknown, unknown, string>(
+    async (values: readonly unknown[]) => {
+      // Consume the snapshot before calling the service, which can itself enqueue more loads.
+      const batchParams = cacheMap.takeParams(values.length)
+      const query = { ...batchParams?.query, [key]: { $in: [...values] } }
+      const result = await methodFn.call(service, { ...batchParams, paginate: false, query })
+      return getResults(values, result, key)
+    },
+    { maxBatchSize, cacheKeyFn, cacheMap }
+  )
 
-  return new DataLoader(async (keys: readonly unknown[]) => {
-    const loaderParams: Params = {
-      ...params,
-      paginate: false,
-      query: {
-        ...params.query,
-        [key]: { $in: uniqueKeys([...keys]) }
+  return {
+    key,
+    dataLoader,
+    load(value: unknown, params?: Params) {
+      cacheMap.params = params
+      try {
+        return Array.isArray(value) ? dataLoader.loadMany(value) : dataLoader.load(value)
+      } finally {
+        cacheMap.params = undefined
       }
     }
-    if (loaderParams.query) {
-      delete loaderParams.query['$limit']
-    }
-    const result = await methodFn.call(service, loaderParams)
-    return getResults([...keys], result as ResultWithId[], key)
-  }, loaderOptions)
+  }
 }
 
-/**
- * Loader for a single Feathers service that batches and caches requests.
- */
-export class ServiceLoader {
-  cacheMap: CacheMap
-  loaders: Map<string, DataLoader<unknown, unknown>>
-  options: {
-    app: Application
-    serviceName: string
-    service: Service
-    key: string
-    cacheParamsFn: CacheParamsFn
-    loaderOptions: DataLoader.Options<unknown, unknown>
+// Check the fields that produced a key without sorting or encoding them again.
+// Record each object once, including shared and circular references.
+const watchParams = (params: CacheParams) => {
+  const seen = new Set<object>()
+  const checks: Array<() => boolean> = []
+
+  const watch = (value: unknown): boolean => {
+    if (value === null || typeof value !== 'object' || seen.has(value)) return true
+    seen.add(value)
+    // The parent checks opaque instances by reference. Dates and custom JSON
+    // representations can change without replacing the instance.
+    if (!Array.isArray(value) && !_.isObject(value)) return !hasToJSON(value)
+
+    // Include array length so changes to trailing holes count.
+    const keysOf = Array.isArray(value) ? Reflect.ownKeys : enumerableKeys
+    const fields = value as Record<PropertyKey, unknown>
+    const keys = keysOf(value)
+    const values = keys.map((key) => fields[key])
+    checks.push(() => {
+      const current = keysOf(value)
+      return (
+        current.length === keys.length &&
+        current.every((key, i) => key === keys[i] && Object.is(fields[key], values[i]))
+      )
+    })
+    return values.every(watch)
   }
 
-  constructor({ app, serviceName, cacheParamsFn, cacheMap, ...loaderOptions }: ServiceLoaderOptions) {
-    this.cacheMap = cacheMap || (new Map() as CacheMap)
-    this.loaders = new Map()
-    const service = app.service(serviceName)
-    const serviceWithOptions = service as unknown as ServiceWithOptions
-    const serviceOptions = serviceWithOptions.options
+  return watch(params) ? () => checks.every((check) => check()) : undefined
+}
+
+// Encode values in a single pass. Type tags keep user data distinct from reference tokens
+// and preserve differences that ordinary JSON loses, such as a missing field vs. undefined.
+const createLoaderKeyFn = () => {
+  const scope = nextCacheParamsScope++
+  let nextId = 0
+  const objects = new WeakMap<object, string>()
+  const symbols = new Map<symbol, string>()
+  const memo = new WeakMap<CacheParams, MemoizedKey | null>()
+
+  const reference = (value: object | symbol): string => {
+    let id = typeof value === 'symbol' ? symbols.get(value) : objects.get(value)
+    if (id === undefined) {
+      id = `${scope}:${nextId++}`
+      if (typeof value === 'symbol') symbols.set(value, id)
+      else objects.set(value, id)
+    }
+    return id
+  }
+
+  const encode = (value: unknown, ancestors: Set<object>, preserveOrder = false): unknown[] => {
+    if (value === null) return ['null']
+    if (value === undefined) return ['undefined']
+    if (typeof value === 'symbol') return ['symbol', reference(value)]
+    if (typeof value === 'number' || typeof value === 'bigint') {
+      return [typeof value, Object.is(value, -0) ? '-0' : String(value)]
+    }
+    if (typeof value === 'string' || typeof value === 'boolean') return [typeof value, value]
+    if (value instanceof Date) return ['date', String(value.getTime())]
+    if (typeof value === 'function' || ancestors.has(value)) return ['reference', reference(value)]
+
+    ancestors.add(value)
+    try {
+      if (Array.isArray(value)) {
+        return [
+          'array',
+          Array.from({ length: value.length }, (_, index) => {
+            if (!Object.hasOwn(value, index)) return ['hole']
+            const item = value[index]
+            return encode(item instanceof ServiceLoader ? undefined : item, ancestors)
+          })
+        ]
+      }
+      if (_.isObject(value)) {
+        const entries = []
+        for (const key of enumerableKeys(value)) {
+          const item = value[key]
+          if (item instanceof ServiceLoader) continue
+          // The order of fields in a Feathers $sort defines their priority.
+          entries.push([encode(key, ancestors), encode(item, ancestors, key === '$sort')])
+        }
+        if (!preserveOrder) {
+          entries.sort(([a], [b]) => {
+            const first = JSON.stringify(a)
+            const second = JSON.stringify(b)
+            return first < second ? -1 : first > second ? 1 : 0
+          })
+        }
+        return ['object', entries]
+      }
+
+      if (hasToJSON(value)) {
+        try {
+          return encode(value.toJSON(), ancestors)
+        } catch {
+          // A failed custom serialization falls back to instance identity.
+        }
+      }
+    } finally {
+      ancestors.delete(value)
+    }
+    return ['reference', reference(value)]
+  }
+
+  return (config: BatchConfig, params: CacheParams) => {
+    const { key, multi, method, maxBatchSize } = config
+    const previous = memo.get(params)
+    if (
+      previous &&
+      previous.key === key &&
+      previous.multi === multi &&
+      previous.method === method &&
+      previous.maxBatchSize === maxBatchSize &&
+      previous.unchanged()
+    ) {
+      return previous.loaderKey
+    }
+
+    const loaderKey = JSON.stringify([key, multi, method, maxBatchSize, encode(params, new Set())])
+    if (params !== emptyParams) {
+      // A selector often returns a fresh object. Only retain checks for reused references.
+      const unchanged = previous === undefined ? undefined : watchParams(params)
+      memo.set(params, unchanged ? { ...config, loaderKey, unchanged } : null)
+    }
+    return loaderKey
+  }
+}
+
+/** Batch lookups for one Feathers service. Usually obtained from `loader.service(path)`. */
+export class ServiceLoader {
+  options: SharedLoaderOptions
+  state: LoaderState
+
+  constructor(options: ServiceLoaderOptions | ServiceLoader, state?: Partial<LoaderState>) {
+    if (options instanceof ServiceLoader) {
+      this.options = options.options
+      this.state = _.assign(options.state, state || {})
+      return
+    }
+
+    const { app, serviceName, key, maxBatchSize, cacheParamsFn } = options
+    const service = app.service(serviceName) as LoaderService
+
+    this.state = _.assign({ key: key ?? (service.options?.id || 'id'), multi: false }, state || {})
+
     this.options = {
       app,
-      serviceName,
       service,
-      key: (serviceOptions && serviceOptions.id) || 'id',
-      cacheParamsFn: cacheParamsFn || defaultCacheParamsFn,
-      loaderOptions: {
-        cacheKeyFn: defaultCacheKeyFn,
-        ...loaderOptions
+      cacheParamsFn,
+      getLoaderKey: createLoaderKeyFn(),
+      maxBatchSize,
+      loaders: new Map()
+    }
+  }
+
+  private async exec(
+    method: LoadMethod,
+    value: unknown,
+    params?: Params,
+    options: LoadOptions = {}
+  ): Promise<unknown> {
+    const { service, getLoaderKey, loaders, maxBatchSize: defaultBatchSize = Infinity } = this.options
+    const {
+      key = this.state.key,
+      maxBatchSize = defaultBatchSize,
+      cacheParamsFn = this.options.cacheParamsFn
+    } = options
+    const query = params?.query
+    if (query) {
+      const filters = this.state.multi ? paginationFilters : singleResultFilters
+      if (_.has(query, filters)) {
+        throw new GeneralError(`Loader load methods cannot contain ${filters.join(', ')} in the query`)
+      }
+      if (Object.hasOwn(query, key)) {
+        throw new GeneralError(
+          `Loader query cannot contain a top-level "${key}" filter. ${method}() sets it with $in.`
+        )
       }
     }
-  }
 
-  async exec({ cacheParamsFn, ...options }: ExecOptions = {}): Promise<unknown> {
-    const { service, loaderOptions } = this.options
+    const isArray = Array.isArray(value)
+    if (isArray && value.length === 0) return []
 
-    const execOptions = {
-      id: null as unknown,
-      key: this.options.key,
-      params: undefined as Params | undefined,
-      multi: false,
-      method: 'load' as LoadMethod,
-      ...options
+    if (maxBatchSize !== Infinity && (!Number.isInteger(maxBatchSize) || maxBatchSize < 1)) {
+      throw new TypeError('maxBatchSize must be a positive integer or Infinity')
     }
 
-    const serviceWithMethod = service as unknown as ServiceWithMethods
-
-    if (['get', '_get', 'find', '_find'].includes(execOptions.method)) {
-      const cacheKey = this.stringifyKey(execOptions, cacheParamsFn)
-
-      const cachedResult = await this.cacheMap.get(cacheKey)
-
-      if (cachedResult) {
-        return cachedResult
-      }
-
-      const methodFn = serviceWithMethod[execOptions.method] as ServiceMethod
-      const result = ['get', '_get'].includes(execOptions.method)
-        ? await methodFn.call(service, execOptions.id, execOptions.params)
-        : await methodFn.call(service, execOptions.params)
-
-      await this.cacheMap.set(cacheKey, result)
-
-      return result
+    const config = { key, multi: this.state.multi, method, maxBatchSize }
+    const selected = cacheParamsFn?.(params ?? {}) ?? params ?? emptyParams
+    const loaderKey = getLoaderKey(config, selected)
+    let loader = loaders.get(loaderKey)
+    if (!loader) {
+      loader = createBatchLoader(service, config)
+      loaders.set(loaderKey, loader)
     }
 
-    const sortedId = Array.isArray(execOptions.id) ? [...execOptions.id].sort() : execOptions.id
+    return loader.load(value, params)
+  }
 
-    const cacheKey = this.stringifyKey(
-      {
-        ...execOptions,
-        id: sortedId
-      },
-      cacheParamsFn
-    )
+  /**
+   * Batch lookups through `find()` with hooks. A single key resolves to a record
+   * (a group with `multi()`) or `null`. Arrays preserve input order and duplicates.
+   * A service failure rejects a single load or puts an Error at each affected array position.
+   *
+   * @param value One key or an array of keys. Avoid null, undefined, and array holes.
+   * @param params Feathers params. Reserve the top-level matching field for the loader's `$in`
+   *   condition and include it in any `query.$select`.
+   * @param options Override `key`, `maxBatchSize`, or `cacheParamsFn` for this call.
+   * @example
+   * const author = await users.load(7, params)
+   * const byEmail = await users.load('ada@example.org', params, { key: 'email' })
+   */
+  load(value: unknown, params?: LoadParams, options?: LoadOptions): Promise<unknown> {
+    return this.exec('load', value, params, options)
+  }
 
-    const cachedResult = await this.cacheMap.get(cacheKey)
+  /**
+   * Like `load()`, but calls `_find()` directly and uses a separate cache.
+   * This bypasses service hooks, including any access checks implemented there.
+   */
+  _load(value: unknown, params?: LoadParams, options?: LoadOptions): Promise<unknown> {
+    return this.exec('_load', value, params, options)
+  }
 
-    if (cachedResult) {
-      return cachedResult
+  /** Return a new handle that matches a field such as `email` or `metadata.ownerId`. */
+  key(key: string): this {
+    const Loader = this.constructor as typeof ServiceLoader
+    return new Loader(this, { ...this.state, key }) as this
+  }
+
+  /**
+   * Return a new handle that collects every match per key in service response order.
+   * Use `query.$sort` to order the rows within each group. A missing group resolves to `null`.
+   * @example
+   * const thread = (await comments.key('postId').multi().load(101, params)) ?? []
+   */
+  multi(): this {
+    const Loader = this.constructor as typeof ServiceLoader
+    return new Loader(this, { ...this.state, multi: true }) as this
+  }
+
+  /**
+   * Clear cached hits and misses for the current field across all params, methods, and groups.
+   * Pass one value or an array. Omit the argument to clear all fields for this service.
+   * Returns this handle immediately. Pending calls can still finish.
+   * @example
+   * const fresh = await users.clear(7).load(7, params)
+   * users.clear([7, 8])
+   * users.key('email').clear('ada@example.org')
+   */
+  clear(value?: unknown): this {
+    const { loaders } = this.options
+    if (value === undefined) {
+      loaders.clear()
+      this.options.getLoaderKey = createLoaderKeyFn()
+      return this
     }
 
-    const loaderKey = this.stringifyKey(
-      {
-        key: execOptions.key,
-        multi: execOptions.multi,
-        method: execOptions.method,
-        params: execOptions.params
-      },
-      cacheParamsFn
-    )
+    const values = Array.isArray(value) ? value : [value]
+    if (values.length === 0) return this
 
-    const dataLoader =
-      this.loaders.get(loaderKey) ||
-      createDataLoader({
-        key: execOptions.key,
-        multi: execOptions.multi,
-        method: execOptions.method,
-        params: execOptions.params,
-        service,
-        loaderOptions
-      })
-
-    this.loaders.set(loaderKey, dataLoader)
-
-    const result = Array.isArray(sortedId)
-      ? await dataLoader.loadMany(sortedId)
-      : await dataLoader.load(sortedId)
-
-    await this.cacheMap.set(cacheKey, result)
-
-    return result
-  }
-
-  get(id: unknown, params?: Params, cacheParamsFn?: CacheParamsFn): Promise<unknown> {
-    return this.exec({ method: 'get', id, params, cacheParamsFn })
-  }
-
-  _get(id: unknown, params?: Params, cacheParamsFn?: CacheParamsFn): Promise<unknown> {
-    return this.exec({ method: '_get', id, params, cacheParamsFn })
-  }
-
-  find(params?: Params, cacheParamsFn?: CacheParamsFn): Promise<unknown> {
-    return this.exec({ method: 'find', params, cacheParamsFn })
-  }
-
-  _find(params?: Params, cacheParamsFn?: CacheParamsFn): Promise<unknown> {
-    return this.exec({ method: '_find', params, cacheParamsFn })
-  }
-
-  load(id: unknown, params?: Params, cacheParamsFn?: CacheParamsFn): Promise<unknown> {
-    return this.exec({ method: 'load', id, params, cacheParamsFn })
-  }
-
-  _load(id: unknown, params?: Params, cacheParamsFn?: CacheParamsFn): Promise<unknown> {
-    return this.exec({ method: '_load', id, params, cacheParamsFn })
-  }
-
-  key(key: string): KeyLoadMethods {
-    return {
-      load: (id: unknown, params?: Params, cacheParamsFn?: CacheParamsFn) => {
-        return this.exec({
-          method: 'load',
-          id,
-          key,
-          params,
-          cacheParamsFn
-        })
-      },
-      _load: (id: unknown, params?: Params, cacheParamsFn?: CacheParamsFn) => {
-        return this.exec({
-          method: '_load',
-          id,
-          key,
-          params,
-          cacheParamsFn
-        })
-      }
+    for (const { key, dataLoader } of loaders.values()) {
+      if (key !== this.state.key) continue
+      for (const item of values) dataLoader.clear(item)
     }
-  }
-
-  multi(key: string): KeyLoadMethods {
-    return {
-      load: (id: unknown, params?: Params, cacheParamsFn?: CacheParamsFn) => {
-        return this.exec({
-          method: 'load',
-          id,
-          key,
-          params,
-          cacheParamsFn,
-          multi: true
-        })
-      },
-      _load: (id: unknown, params?: Params, cacheParamsFn?: CacheParamsFn) => {
-        return this.exec({
-          method: '_load',
-          id,
-          key,
-          params,
-          cacheParamsFn,
-          multi: true
-        })
-      }
-    }
-  }
-
-  stringifyKey(options: ExecOptions, cacheParamsFn: CacheParamsFn = this.options.cacheParamsFn): string {
-    return stableStringify({
-      ...options,
-      serviceName: this.options.serviceName,
-      params: cacheParamsFn(options.params)
-    })
-  }
-
-  async clear(): Promise<this> {
-    const { serviceName } = this.options
-    this.loaders.clear()
-    const promises: Promise<unknown>[] = []
-    for await (const cacheKey of this.cacheMap.keys()) {
-      const parsedKey = JSON.parse(cacheKey as string) as { serviceName?: string }
-      if (parsedKey.serviceName === serviceName) {
-        promises.push(Promise.resolve(this.cacheMap.delete(cacheKey)))
-      }
-    }
-    await Promise.all(promises)
     return this
   }
 }

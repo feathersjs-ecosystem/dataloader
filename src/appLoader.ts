@@ -1,91 +1,68 @@
-import { ServiceLoader, ServiceLoaderOptions, CacheMap } from './serviceLoader.js'
-import type { Application } from '@feathersjs/feathers'
-import type { CacheParamsFn } from './utils.js'
+import { ServiceLoader } from './serviceLoader.js'
+import type { LoadOptions, ServiceLoaderOptions } from './serviceLoader.js'
 
-type ServiceLoaderConstructor = new (options: ServiceLoaderOptions) => ServiceLoader
+/** Per-service defaults for `key`, `maxBatchSize`, and `cacheParamsFn`. */
+export type ServiceConfig = LoadOptions
 
-/** Per-service configuration options */
-export interface ServiceConfig {
-  /** Custom ServiceLoader class to use for this service */
-  ServiceLoader?: ServiceLoaderConstructor
-  /** Custom function to extract cache-relevant params */
-  cacheParamsFn?: CacheParamsFn
-  /** Custom cache storage implementation */
-  cacheMap?: CacheMap
-  [key: string]: unknown
-}
-
-/** Options for configuring an AppLoader instance */
-export interface AppLoaderOptions {
-  /** The Feathers application instance */
-  app: Application
-  /** Per-service configuration overrides */
+export interface AppLoaderOptions extends ServiceConfig {
+  /** Feathers application used to resolve service paths. */
+  app: ServiceLoaderOptions['app']
+  /** Overrides by service path. Unspecified settings inherit the app defaults. */
   services?: Record<string, ServiceConfig>
-  /** Default ServiceLoader class to use */
-  ServiceLoader?: ServiceLoaderConstructor
-  /** Default function to extract cache-relevant params */
-  cacheParamsFn?: CacheParamsFn
-  /** Default cache storage implementation */
-  cacheMap?: CacheMap
-  [key: string]: unknown
 }
+
+// Match Feathers service paths, including the root service.
+const servicePath = (name: string) => name.replace(/^\/+|\/+$/g, '') || '/'
 
 /**
- * Application-level loader that manages ServiceLoader instances.
- * Creates and caches loaders for each service on demand.
+ * Create one instance per request or job and pass it to nested service calls.
+ * Each service gets its own cache on first use.
+ *
+ * @example
+ * const loader = new AppLoader({ app })
+ * const authors = await loader.service('users').load([7, 3, 7], params)
  */
 export class AppLoader {
-  options: {
-    app: Application
+  options: ServiceConfig & {
+    app: ServiceLoaderOptions['app']
     services: Record<string, ServiceConfig>
-    loaderOptions: Omit<AppLoaderOptions, 'app' | 'services'>
-  }
-  loaders: Map<string, ServiceLoader>
-
-  constructor({ app, services = {}, ...loaderOptions }: AppLoaderOptions) {
-    this.options = { app, services, loaderOptions }
-    this.loaders = new Map()
+    loaders: Map<string, ServiceLoader>
   }
 
-  /**
-   * Get or create a ServiceLoader for the specified service.
-   * @param serviceName - Name of the Feathers service
-   * @returns ServiceLoader instance for the service
-   */
-  service(serviceName: string): ServiceLoader {
-    const { app } = this.options
-    const { ServiceLoader: CustomServiceLoader, ...loaderOptions } = {
-      ServiceLoader: ServiceLoader,
-      ...this.options.loaderOptions,
-      ...(this.options.services[serviceName] || {})
+  constructor({ app, services, key, maxBatchSize, cacheParamsFn }: AppLoaderOptions) {
+    const configs: Record<string, ServiceConfig> = Object.create(null)
+    if (services) {
+      for (const [name, config] of Object.entries(services)) {
+        configs[servicePath(name)] = config
+      }
     }
-    const cachedLoader = this.loaders.get(serviceName)
+    this.options = { app, services: configs, key, maxBatchSize, cacheParamsFn, loaders: new Map() }
+  }
 
+  /** Return the same loader for equivalent paths such as `users` and `/users/`. */
+  service(name: string): ServiceLoader {
+    const serviceName = servicePath(name)
+    const { app, services, key, maxBatchSize, cacheParamsFn, loaders } = this.options
+    const cachedLoader = loaders.get(serviceName)
     if (cachedLoader) {
       return cachedLoader
     }
-
-    const loader = new CustomServiceLoader({
-      ...loaderOptions,
+    const config = services[serviceName]
+    const loader = new ServiceLoader({
+      app,
       serviceName,
-      app
+      key: config?.key ?? key,
+      maxBatchSize: config?.maxBatchSize === undefined ? maxBatchSize : config.maxBatchSize,
+      cacheParamsFn: config?.cacheParamsFn ?? cacheParamsFn
     })
-
-    this.loaders.set(serviceName, loader)
-
+    loaders.set(serviceName, loader)
     return loader
   }
 
-  /**
-   * Clear all cached loaders and their caches.
-   */
-  async clear(): Promise<this> {
-    const promises: Promise<void>[] = []
-    this.loaders.forEach((loader) => {
-      promises.push(loader.cacheMap.clear() as Promise<void>)
-    })
-    await Promise.all(promises)
-    this.loaders.clear()
+  /** Clear all service caches synchronously. Existing service handles stay usable. */
+  clear(): this {
+    const { loaders } = this.options
+    loaders.forEach((loader) => loader.clear())
     return this
   }
 }

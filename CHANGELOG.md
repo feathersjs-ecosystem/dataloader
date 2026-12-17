@@ -1,5 +1,20 @@
 # Change Log
 
+## v1
+
+See the [migration guide](./docs/loader/migration-guide.md) for breaking changes, before-and-after examples, and [performance and memory measurements](./docs/loader/migration-guide.md#performance-and-memory).
+
+- Preserve input order and duplicates in array lookups.
+- Configure `key`, `maxBatchSize`, and `cacheParamsFn` at the app, service, or call level.
+- Combine `key(field)` and `multi()` for one-to-many relationships.
+- Support `$sort` within each `multi()` group while keeping the requested keys in order.
+- Use DataLoader's per-key cache for pending lookups, records, and missing results.
+- Include all params in batching and caching by default.
+- Clear one ID, several IDs, or a whole service synchronously with `clear(7)`, `clear([7, 3])`, or `clear()`.
+- Support TypeScript declarations for both ESM and CommonJS.
+
+---
+
 ## [v0.2.1](https://github.com/feathersjs-ecosystem/dataloader/tree/v0.2.1) (2025-01-04)
 
 **Bug Fixes:**
