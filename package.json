@@ -21,7 +21,9 @@
   },
   "files": [
     "dist",
-    "src"
+    "docs",
+    "src",
+    "CHANGELOG.md"
   ],
   "keywords": [
     "feathers",
