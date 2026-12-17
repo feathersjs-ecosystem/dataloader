@@ -50,7 +50,7 @@ app.hooks({
 })
 ```
 
-Nested services get the same `context.params.loader` even when you omit `loader` from their params. Each new request gets its own cache. Continue passing the authentication, tenant, and transaction details each service needs.
+Nested services get the same `context.params.loader` even when you omit `loader` from their params. Each new request gets its own cache. Continue passing the authentication, provider, transaction or any other params the call may need.
 
 ## Load the authors
 
@@ -80,7 +80,80 @@ Both examples return the authors in post order. Later lookups with the same para
 
 ## Refresh after a write
 
-After a successful write, clear the ID you changed. The next lookup fetches the updated record and keeps other users cached.
+Choose one of the following approaches. Pass the same loader to the write and the next read, or use [Node.js async hooks](#nodejs-async-hooks).
+
+### Clear caches with an after hook
+
+> [!IMPORTANT]
+> **We recommend `loader.clear()` as the safest default after a successful write.** If Ada changes her name, her old name can still appear in lookups by ID or email and in cached posts that include her as the author. Clearing the `AppLoader` removes all of those entries for the current request.
+
+Register `clearAppCache` **first in the service's `after.all` array**. Feathers runs these hooks before method-specific hooks like `after.patch` and before app `after` hooks. Clearing the cache here lets all later hooks read fresh data.
+
+```js
+const writeMethods = ['create', 'update', 'patch', 'remove']
+
+const clearAppCache = async (context) => {
+  if (!writeMethods.includes(context.method)) return
+
+  context.params.loader.clear()
+}
+
+app.service('users').hooks({
+  after: { all: [clearAppCache] }
+})
+```
+
+Register the hook on each service that handles writes. Checking `context.method` keeps the cache intact on reads like `find` and `get`.
+
+### Clear one service
+
+If other services don't cache user data, use `clearServiceCache` to clear all user lookups, including lookups by email. Other services stay cached.
+
+```js
+const writeMethods = ['create', 'update', 'patch', 'remove']
+
+const clearServiceCache = async (context) => {
+  if (!writeMethods.includes(context.method)) return
+
+  const { loader } = context.params
+
+  loader.service(context.path).clear()
+}
+
+app.service('users').hooks({
+  after: { all: [clearServiceCache] }
+})
+```
+
+### Clear only the affected IDs
+
+If you look up records only by ID, use `clearServiceCacheById` in place of `clearServiceCache` to keep other records cached. Read the IDs from `context.result` so the hook handles both a single record and an array of records from a bulk write.
+
+```js
+const writeMethods = ['create', 'update', 'patch', 'remove']
+
+const clearServiceCacheById = async (context) => {
+  if (!writeMethods.includes(context.method)) return
+
+  const { path, result, service } = context
+  const { loader } = context.params
+  const idField = service.options?.id ?? 'id'
+  const records = Array.isArray(result) ? result : [result]
+  const ids = records.map((record) => record[idField])
+
+  loader.service(path).key(idField).clear(ids)
+}
+
+app.service('users').hooks({
+  after: { all: [clearServiceCacheById] }
+})
+```
+
+For example, if a bulk patch returns users 7 and 3, the hook clears those two IDs and keeps user 9 cached. Include the ID field in each write result.
+
+### Clear IDs manually
+
+If you know which IDs changed, you can clear them directly after a successful write.
 
 ```js
 await app
@@ -92,110 +165,50 @@ const updated = await users.clear(7).load(7, params)
 
 Use `users.clear([7, 3])` after a bulk update. If you also look up users by email, [clear the affected email](./loader/service-loader.md#clear) or use `users.clear()` to clear every lookup on the users service.
 
-### Clear caches with an after hook
+### Clear the request cache inside a service
 
-Make `clearServiceCache` the **first after hook** for each write so later hooks read fresh data. Register it once on the app to clear the cache for whichever service handled the write.
+> [!IMPORTANT]
+> **We recommend clearing the cache inside the service.** It's the safest approach because the service handles every successful write automatically, so there's no separate cache-clearing hook to forget.
+>
+> **Pass the request loader explicitly when calling an underscored method directly**, as in `_patch(7, data, { loader })`. These calls bypass Feathers hooks, including the hook that supplies `params.loader`. Without the loader, the write leaves the cache unchanged.
 
-```js
-const clearServiceCache = async (context) => {
-  const { loader } = context.params
-
-  loader.service(context.path).clear()
-}
-
-app.hooks({
-  after: {
-    create: [clearServiceCache],
-    update: [clearServiceCache],
-    patch: [clearServiceCache],
-    remove: [clearServiceCache]
-  }
-})
-```
-
-Patching a user clears all user lookups in the current request, including lookups by email. Other services stay cached. Pass the same loader to the write and the next read, or use [Node.js async hooks](#nodejs-async-hooks).
-
-Feathers runs service `after` hooks before app `after` hooks. If a service hook reads from the loader, register the clearing hook on that service before the read.
-
-### Clear only the affected IDs
-
-If you look up records only by ID, use `clearServiceCacheById` in place of `clearServiceCache` to keep other records cached. Read the IDs from `context.result` so the hook handles both a single record and an array of records from a bulk write.
+Keep your [request loader setup](#create-a-loader-per-request) and wrap your service class with `withCacheClearing`. The wrapper clears the request's entire `AppLoader` before any `after` hook runs.
 
 ```js
-const clearServiceCacheById = async (context) => {
-  const { path, result, service } = context
-  const { loader } = context.params
-  const idField = service.options?.id ?? 'id'
-  const records = Array.isArray(result) ? result : [result]
-  const ids = records.map((record) => record[idField])
+function withCacheClearing(Service) {
+  return class extends Service {
+    clearCache(result, params) {
+      params?.loader?.clear()
 
-  loader.service(path).key(idField).clear(ids)
-}
+      return result
+    }
 
-app.service('users').hooks({
-  after: {
-    create: [clearServiceCacheById],
-    update: [clearServiceCacheById],
-    patch: [clearServiceCacheById],
-    remove: [clearServiceCacheById]
-  }
-})
-```
+    async _create(data, params) {
+      const result = await super._create(data, params)
+      return this.clearCache(result, params)
+    }
 
-For example, if a bulk patch returns users 7 and 3, the hook clears those two IDs and keeps user 9 cached. Include the ID field in each write result.
+    async _update(id, data, params) {
+      const result = await super._update(id, data, params)
+      return this.clearCache(result, params)
+    }
 
-### Clear IDs inside a service
+    async _patch(id, data, params) {
+      const result = await super._patch(id, data, params)
+      return this.clearCache(result, params)
+    }
 
-Override the adapter's underscored methods to clear IDs before any `after` hook runs. Keep your [request loader setup](#create-a-loader-per-request) and skip the cache-clearing hooks for this service.
-
-Public methods like `patch()` call the underscored methods internally. Direct calls like `_patch(7, data, { loader })` bypass Feathers hooks, so pass the request loader explicitly.
-
-```js
-import { MemoryService } from '@feathersjs/memory'
-
-class UsersService extends MemoryService {
-  clearCache(result, params) {
-    const records = Array.isArray(result)
-      ? result
-      : [result]
-    const ids = records.map((record) => record[this.id])
-
-    params?.loader?.service('users').key(this.id).clear(ids)
-
-    return result
-  }
-
-  async _create(data, params) {
-    const result = await super._create(data, params)
-    if (Array.isArray(result)) return result
-
-    return this.clearCache(result, params)
-  }
-
-  async _update(id, data, params) {
-    const result = await super._update(id, data, params)
-    return this.clearCache(result, params)
-  }
-
-  async _patch(id, data, params) {
-    const result = await super._patch(id, data, params)
-    return this.clearCache(result, params)
-  }
-
-  async _remove(id, params) {
-    const result = await super._remove(id, params)
-    if (Array.isArray(result)) return result
-
-    return this.clearCache(result, params)
+    async _remove(id, params) {
+      const result = await super._remove(id, params)
+      return this.clearCache(result, params)
+    }
   }
 }
 
-app.use('users', new UsersService({ multi: true }))
+const Users = withCacheClearing(UsersService)
+
+app.use('users', new Users(options))
 ```
-
-`MemoryService` calls `_create()` and `_remove()` once per record during bulk writes. By the time those methods return an array, each ID has already been cleared. A bulk `_patch()` returns all changed records at once, so `clearCache` clears their IDs together.
-
-If you also cache users by email, use `params.loader.service('users').clear()` in `clearCache` to clear all user lookups.
 
 ## Best practices
 

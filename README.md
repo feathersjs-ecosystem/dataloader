@@ -92,7 +92,7 @@ Write the `author` resolver for a single post. When Feathers resolves a page of 
 - Share one loader across all resolvers and nested calls in a request.
 - Use `load()` to run `find()` hooks. Use `_load()` only when you intend to bypass them.
 - Use `$sort` with [`multi()`](./docs/loader/service-loader.md#multi) to sort each group. Call the service directly for pagination.
-- Use an [after hook](./docs/guide.md#clear-caches-with-an-after-hook) to clear cached results on `create`, `update`, `patch`, and `remove`.
+- Clear the request cache [inside the service](./docs/guide.md#clear-the-request-cache-inside-a-service) or with an [after hook](./docs/guide.md#clear-caches-with-an-after-hook) on `create`, `update`, `patch`, and `remove`.
 
 See the [usage guide](./docs/guide.md) for batching and clearing results after writes.
 

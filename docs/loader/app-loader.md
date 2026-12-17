@@ -50,7 +50,7 @@ const comments = await loader
 
 ## clear()
 
-Clears cached results for every service and returns the loader.
+Clears cached results for every service in the current request and returns the loader. We recommend [clearing the cache inside the service](../guide.md#clear-the-request-cache-inside-a-service) after a successful write.
 
 ```js
 loader.clear()

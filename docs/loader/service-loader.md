@@ -124,7 +124,7 @@ const updated = await users.clear(7).load(7, params)
 
 Clearing a value covers all params, `load()`, `_load()`, and `multi()` for that field. Clearing an ID leaves email lookups cached. Use `users.clear()` when a write affects several lookup fields.
 
-An `after` hook can [clear the whole service](../guide.md#clear-caches-with-an-after-hook) or [clear only the affected IDs](../guide.md#clear-only-the-affected-ids) after a single or bulk write. You can also [extend a service](../guide.md#clear-ids-inside-a-service) to clear IDs before its `after` hooks run.
+An `after` hook can [clear the entire request cache](../guide.md#clear-caches-with-an-after-hook), [clear one service](../guide.md#clear-one-service), or [clear only the affected IDs](../guide.md#clear-only-the-affected-ids). You can also [extend a service](../guide.md#clear-the-request-cache-inside-a-service) to clear the request cache before its `after` hooks run.
 
 ## TypeScript
 
